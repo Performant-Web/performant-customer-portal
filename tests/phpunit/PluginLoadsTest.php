@@ -36,4 +36,15 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		Plugin::boot();
 		$this->assertSame( 1, did_action( 'perfportal_loaded' ) );
 	}
+
+	public function test_woocommerce_features_are_declared_compatible() {
+		if ( ! class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+			$this->markTestSkipped( 'WooCommerce is not loaded.' );
+		}
+		$basename = plugin_basename( PERFPORTAL_FILE );
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			$compatible = \Automattic\WooCommerce\Utilities\FeaturesUtil::get_compatible_plugins_for_feature( $feature );
+			$this->assertContains( $basename, $compatible['compatible'], $feature );
+		}
+	}
 }

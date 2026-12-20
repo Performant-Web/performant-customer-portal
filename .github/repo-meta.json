@@ -1,0 +1,13 @@
+{
+	"_note": "The repo's About box, kept in code (factory#317): the description is the plugin's one-liner, identical in README.md, readme.txt and the website's plugin page (website#111). Applied to the repo settings by hand until the repo-meta workflow exists.",
+	"description": "Customers save their job sites, choose one at checkout, and see each job's orders together in My Account. Block and classic checkout.",
+	"homepage": "https://performantweb.com/plugins/customer-portal",
+	"topics": [
+		"wordpress",
+		"wordpress-plugin",
+		"customer-portal",
+		"job-site",
+		"b2b",
+		"my-account"
+	]
+}

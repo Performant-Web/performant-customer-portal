@@ -26,6 +26,14 @@ final class Endpoint {
 	private static ?array $route = null;
 
 	/**
+	 * The slug add_query_var() registered for us. WooCommerce then makes it a public query var, and a later
+	 * check must not take that for another page's.
+	 *
+	 * @var string|null
+	 */
+	private static ?string $registered_slug = null;
+
+	/**
 	 * Hook everything up.
 	 */
 	public static function register(): void {
@@ -46,7 +54,8 @@ final class Endpoint {
 	public static function add_query_var( $vars ) {
 		$vars = (array) $vars;
 		if ( ! self::slug_in_use( Settings::slug(), $vars ) ) {
-			$vars[ self::KEY ] = Settings::slug();
+			$vars[ self::KEY ]     = Settings::slug();
+			self::$registered_slug = Settings::slug();
 		}
 		return $vars;
 	}
@@ -61,7 +70,7 @@ final class Endpoint {
 		if ( null === $vars ) {
 			$vars = function_exists( 'WC' ) && WC()->query ? WC()->query->get_query_vars() : array();
 		}
-		$ours = isset( $vars[ self::KEY ] );
+		$ours = isset( $vars[ self::KEY ] ) || self::$registered_slug === $slug;
 		unset( $vars[ self::KEY ] );
 		if ( isset( $vars[ $slug ] ) || in_array( $slug, $vars, true ) ) {
 			return true;

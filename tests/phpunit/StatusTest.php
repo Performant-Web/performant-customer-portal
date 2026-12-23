@@ -1,0 +1,107 @@
+<?php
+/**
+ * Status: the header line (SPEC §8 F6).
+ *
+ * @package Performant\CustomerPortal
+ */
+
+namespace Performant\CustomerPortal\Tests;
+
+use Performant\CustomerPortal\Lifecycle;
+use Performant\CustomerPortal\SiteRepository;
+use Performant\CustomerPortal\Status;
+use Performant\CustomerPortal\Tests\Account\PortalPageTestCase;
+
+require_once __DIR__ . '/Account/PortalPageTestCase.php';
+
+/**
+ * Each line in its condition, and the order they win in.
+ */
+class StatusTest extends PortalPageTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		$args = array(
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		);
+		$page = self::factory()->post->create( $args );
+		update_option( 'woocommerce_myaccount_page_id', $page );
+	}
+
+	public function tear_down() {
+		delete_option( 'perfportal_settings' );
+		parent::tear_down();
+	}
+
+	private function bob_site( int $user, string $name ): int {
+		$fields = array(
+			'name'    => $name,
+			'country' => 'CA',
+		);
+		return SiteRepository::insert( $user, $fields );
+	}
+
+	public function test_grey_when_nothing() {
+		$line = Status::line();
+		$this->assertSame( 'grey', $line['colour'] );
+		$this->assertStringStartsWith( 'No job sites yet.', $line['text'] );
+		$this->assertArrayHasKey( 'link', $line );
+	}
+
+	public function test_red_one_tables_missing_wins_over_slug_collision() {
+		update_option( 'perfportal_settings', array( 'slug' => 'orders' ) );
+		delete_option( Lifecycle::OPT_VERSION );
+		Lifecycle::set_state( 'table_error', 'boom' );
+		$line = Status::line();
+		$this->assertSame( 'red', $line['colour'] );
+		$this->assertSame( "The plugin's tables could not be created: boom", $line['text'] );
+	}
+
+	public function test_red_two_no_page_wins_over_green() {
+		$this->smith();
+		update_option( 'woocommerce_myaccount_page_id', 0 );
+		$line = Status::line();
+		$this->assertSame( 'red', $line['colour'] );
+		$this->assertStringContainsString( 'no My account page', $line['text'] );
+		$this->assertStringContainsString( 'tab=advanced', $line['link']['url'] );
+	}
+
+	public function test_red_three_slug_collision() {
+		update_option( 'perfportal_settings', array( 'slug' => 'orders' ) );
+		$line = Status::line();
+		$this->assertSame( 'red', $line['colour'] );
+		$this->assertSame( 'The address “orders” is already used by another My account page. Choose another address below.', $line['text'] );
+	}
+
+	public function test_amber_cap() {
+		$this->smith();
+		add_filter( 'perfportal_max_sites', static fn() => 1 );
+		$line = Status::line();
+		$this->assertSame( 'amber', $line['colour'] );
+		$this->assertStringContainsString( 'perfportal_max_sites', $line['text'] );
+		$this->assertStringContainsString( 'reached 1.', $line['text'] );
+	}
+
+	public function test_green_counts() {
+		$bob = self::factory()->user->create();
+		$a   = $this->smith();
+		$this->smith( array( 'name' => 'Second' ) );
+		$c = $this->bob_site( $bob, 'Third' );
+		SiteRepository::set_status( $c, $bob, 'archived' );
+		global $wpdb;
+		foreach ( array( 'processing', 'completed', 'trash' ) as $i => $status ) {
+			$row = array(
+				'order_id'    => 100 + $i,
+				'site_id'     => $a,
+				'customer_id' => $this->alice,
+				'status'      => $status,
+				'created_gmt' => '2026-01-01 00:00:00',
+			);
+			$wpdb->insert( Lifecycle::links_table(), $row ); // phpcs:ignore WordPress.DB
+		}
+		$line = Status::line();
+		$this->assertSame( 'green', $line['colour'] );
+		$this->assertSame( '3 job sites saved by 2 customers. 2 orders are filed under a job site.', $line['text'] );
+	}
+}

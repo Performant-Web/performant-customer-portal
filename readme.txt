@@ -21,4 +21,5 @@ Job sites in My Account: customers add, edit, archive, restore and remove their 
 * In development.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.
 * My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.
+* WooCommerce > Customer Portal: a status line and the settings form.
 * Job sites can be saved, archived, restored and removed from My Account, with a notice after each.

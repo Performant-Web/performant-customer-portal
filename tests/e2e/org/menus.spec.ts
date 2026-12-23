@@ -8,7 +8,7 @@ const PLUGIN = 'performant-customer-portal-for-woocommerce/performant-customer-p
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'admin.php?page=wc-admin → admin.php?page=performant-customer-portal', label: 'Customer Portal' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );

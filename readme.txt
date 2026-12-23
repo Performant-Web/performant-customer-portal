@@ -23,6 +23,10 @@ Job site in order emails: with "Show the job site in order emails" on, WooCommer
 
 After an order for a job site, WooCommerce may save that job site's address as the customer's delivery address in My account > Addresses. The next checkout opens with "No job site" selected; choose the job site again to fill the delivery address.
 
+= How do I get help? =
+
+Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Diagnostics block and paste it into the support forum. It holds settings, versions and counts, and no customer names, addresses or emails.
+
 == Changelog ==
 
 = 0.1.0 =
@@ -36,6 +40,7 @@ After an order for a job site, WooCommerce may save that job site's address as t
 * Privacy: a deleted user's job sites and order links are removed, on one site, or on every site when the user is deleted from a network.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.
 * My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.
+* Copy diagnostics at the foot of WooCommerce > Customer Portal, and the same fields in Site Health > Info.
 * WooCommerce > Customer Portal: a status line and the settings form.
 * Job sites can be saved, archived, restored and removed from My Account, with a notice after each.
 * The classic checkout offers a Job site select that fills the delivery address; the choice is recorded with the order.

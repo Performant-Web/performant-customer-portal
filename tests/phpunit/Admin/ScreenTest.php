@@ -99,6 +99,8 @@ class ScreenTest extends PortalPageTestCase {
 		remove_filter( 'query', $count );
 		$this->assertStringContainsString( 'No job sites yet.', $html );
 		$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
+		$this->assertStringContainsString( '<textarea id="perfportal-diagnostics"', $html );
+		$this->assertStringContainsString( 'Job sites active: 0', $html );
 		$this->assertLessThanOrEqual( 6, $mine );
 	}
 

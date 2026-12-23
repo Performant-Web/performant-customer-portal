@@ -40,6 +40,7 @@ final class Plugin {
 		Privacy::register();
 		Jobs\RepairJob::register();
 		Cli::register();
+		Status::register();
 
 		if ( ! is_admin() ) {
 			Account\OrderDisplay::register();

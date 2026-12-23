@@ -164,23 +164,27 @@ final class SiteRepository {
 	/**
 	 * Job sites and customers with job sites, for the status header.
 	 *
-	 * @return array{sites:int, customers:int}
+	 * @return array{sites:int, customers:int, active:int, archived:int}
 	 */
 	public static function store_counts(): array {
 		$counts = array(
 			'sites'     => 0,
 			'customers' => 0,
+			'active'    => 0,
+			'archived'  => 0,
 		);
 		if ( ! Lifecycle::ready() ) {
 			return $counts;
 		}
 		global $wpdb;
 		$table = Lifecycle::sites_table();
-		$row   = $wpdb->get_row( "SELECT COUNT(*) AS sites, COUNT(DISTINCT customer_id) AS customers FROM `{$table}`", ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		$row   = $wpdb->get_row( "SELECT COUNT(*) AS sites, COUNT(DISTINCT customer_id) AS customers, COALESCE(SUM(status = 'active'),0) AS active, COALESCE(SUM(status = 'archived'),0) AS archived FROM `{$table}`", ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
 		if ( is_array( $row ) ) {
 			$counts = array(
 				'sites'     => (int) $row['sites'],
 				'customers' => (int) $row['customers'],
+				'active'    => (int) $row['active'],
+				'archived'  => (int) $row['archived'],
 			);
 		}
 		return $counts;

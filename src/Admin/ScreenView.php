@@ -91,8 +91,9 @@ final class ScreenView {
 	 * @param array{label:string,slug:string,checkout:bool,emails:bool} $s    Settings.
 	 * @param bool                                                      $keep Keep data.
 	 * @param bool                                                      $show_repair Whether to offer the repair button.
+	 * @param array{colour:string,text:string}|null                     $line        The status line, for the diagnostics.
 	 */
-	public static function form( array $s, bool $keep, bool $show_repair = true ): void {
+	public static function form( array $s, bool $keep, bool $show_repair = true, ?array $line = null ): void {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="' . esc_attr( Screen::ACTION ) . '">';
 		wp_nonce_field( Screen::ACTION );
@@ -109,6 +110,21 @@ final class ScreenView {
 		if ( $show_repair ) {
 			self::repair_section();
 		}
+		self::diagnostics_section( $line );
+	}
+
+	/**
+	 * The Copy diagnostics block: a read-only textarea (select-all works without JavaScript) and a button shown only with it.
+	 *
+	 * @param array{colour:string,text:string}|null $line The status line.
+	 */
+	private static function diagnostics_section( ?array $line ): void {
+		echo '<h2>' . esc_html__( 'Diagnostics', 'performant-customer-portal-for-woocommerce' ) . '</h2>';
+		echo '<p class="description">' . esc_html__( 'Paste this into a support request. It holds settings, versions and counts, and no customer data.', 'performant-customer-portal-for-woocommerce' ) . '</p>';
+		echo '<textarea id="perfportal-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( Status::diagnostics_text( $line ) ) . '</textarea>';
+		echo '<p><button type="button" class="button" id="perfportal-copy" hidden>' . esc_html__( 'Copy diagnostics', 'performant-customer-portal-for-woocommerce' ) . '</button> <span id="perfportal-copied" aria-live="polite"></span></p>';
+		$done = esc_js( __( 'Copied.', 'performant-customer-portal-for-woocommerce' ) );
+		echo '<script>( function () { var b = document.getElementById( "perfportal-copy" ), t = document.getElementById( "perfportal-diagnostics" ); if ( ! b || ! navigator.clipboard ) { return; } b.hidden = false; b.addEventListener( "click", function () { navigator.clipboard.writeText( t.value ).then( function () { document.getElementById( "perfportal-copied" ).textContent = "' . $done . '"; } ); } ); }() );</script>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped above.
 	}
 
 	/**

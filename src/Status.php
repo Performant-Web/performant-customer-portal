@@ -146,4 +146,126 @@ final class Status {
 		}
 		return $line;
 	}
+
+	/**
+	 * Hook the Site Health section.
+	 */
+	public static function register(): void {
+		add_filter( 'debug_information', array( self::class, 'site_health' ) );
+	}
+
+	/**
+	 * Add our section to Site Health → Info: the same fields as Copy diagnostics.
+	 *
+	 * @param mixed $info The sections.
+	 * @return mixed
+	 */
+	public static function site_health( $info ) {
+		if ( ! is_array( $info ) ) {
+			return $info;
+		}
+		$fields = array();
+		foreach ( self::diagnostics() as $label => $value ) {
+			$fields[ sanitize_key( $label ) ] = array(
+				'label'   => $label,
+				'value'   => $value,
+				'private' => false,
+			);
+		}
+		$info['performant-customer-portal'] = array(
+			'label'  => __( 'Performant Customer Portal', 'performant-customer-portal-for-woocommerce' ),
+			'fields' => $fields,
+		);
+		return $info;
+	}
+
+	/**
+	 * Label → value for support: settings, versions and counts. Never a customer's name, address, email or id (SPEC F6).
+	 *
+	 * @param array{colour:string,text:string}|null $line The status line, when the caller has it already (saves queries).
+	 * @return array<string,string>
+	 */
+	public static function diagnostics( ?array $line = null ): array {
+		global $wpdb;
+		$line   = $line ?? self::line();
+		$counts = SiteRepository::store_counts();
+		$state  = Lifecycle::state();
+		$onoff  = static fn( bool $on ): string => $on ? 'On' : 'Off';
+		$hpos   = class_exists( \Automattic\WooCommerce\Utilities\OrderUtil::class ) && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+		$home   = wp_parse_url( home_url() );
+		$d      = array(
+			'Plugin version'                    => defined( 'PERFPORTAL_VERSION' ) ? (string) PERFPORTAL_VERSION : '',
+			'WooCommerce version'               => defined( 'WC_VERSION' ) ? (string) WC_VERSION : 'Not active',
+			'WordPress version'                 => get_bloginfo( 'version' ),
+			'PHP version'                       => PHP_VERSION,
+			'Database version'                  => (string) $wpdb->db_version(),
+			'Web server'                        => isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : 'Unknown',
+			'HPOS'                              => $onoff( $hpos ),
+			'HPOS compatibility sync'           => $onoff( 'yes' === get_option( 'woocommerce_custom_orders_table_data_sync_enabled' ) ),
+			'Checkout page'                     => self::checkout_kind(),
+			'My account page'                   => 'publish' === get_post_status( (int) wc_get_page_id( 'myaccount' ) ) ? 'Set' : 'Not set',
+			'Endpoint slug'                     => Settings::slug(),
+			'Menu label'                        => Settings::label(),
+			'Offer job sites at checkout'       => $onoff( Settings::checkout() ),
+			'Show the job site in order emails' => $onoff( Settings::emails() ),
+			'Keep data'                         => $onoff( Settings::keep_data() ),
+			'Table version'                     => Lifecycle::ready() ? (string) get_option( Lifecycle::OPT_VERSION ) : 'Not installed',
+			'Job sites active'                  => (string) $counts['active'],
+			'Job sites archived'                => (string) $counts['archived'],
+			'Customers with job sites'          => (string) $counts['customers'],
+			'Linked orders'                     => (string) OrderLinks::count_listed(),
+			'Last table error'                  => '' !== (string) ( $state['table_error'] ?? '' ) ? (string) $state['table_error'] : 'None',
+			'Status'                            => $line['colour'] . ': ' . $line['text'],
+			'Home URL'                          => ( $home['scheme'] ?? '' ) . '://' . ( $home['host'] ?? '' ),
+			'Theme'                             => wp_get_theme()->get( 'Name' ) . ' ' . wp_get_theme()->get( 'Version' ),
+			'Active plugins'                    => self::plugin_list(),
+		);
+		return $d;
+	}
+
+	/**
+	 * One "Label: value" per line, for the Copy diagnostics block.
+	 *
+	 * @param array{colour:string,text:string}|null $line The status line, when the caller has it already.
+	 */
+	public static function diagnostics_text( ?array $line = null ): string {
+		$lines = array();
+		foreach ( self::diagnostics( $line ) as $label => $value ) {
+			$lines[] = $label . ': ' . $value;
+		}
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * Checkout block, shortcode, or none.
+	 */
+	private static function checkout_kind(): string {
+		$id   = (int) wc_get_page_id( 'checkout' );
+		$post = $id > 0 ? get_post( $id ) : null;
+		if ( ! $post ) {
+			return 'No checkout page';
+		}
+		if ( has_block( 'woocommerce/checkout', $post ) ) {
+			return 'Checkout block';
+		}
+		return has_shortcode( $post->post_content, 'woocommerce_checkout' ) ? 'Shortcode' : 'No checkout page';
+	}
+
+	/**
+	 * Active plugins, names and versions only.
+	 */
+	private static function plugin_list(): string {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$all    = get_plugins();
+		$active = array_merge( (array) get_option( 'active_plugins', array() ), is_multisite() ? array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) : array() );
+		$names  = array();
+		foreach ( $active as $file ) {
+			if ( isset( $all[ $file ] ) ) {
+				$names[] = $all[ $file ]['Name'] . ' ' . $all[ $file ]['Version'];
+			}
+		}
+		return implode( ', ', $names );
+	}
 }

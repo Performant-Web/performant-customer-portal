@@ -139,4 +139,31 @@ class StatusTest extends PortalPageTestCase {
 		$this->assertSame( 'red', Status::line()['colour'] );
 		Jobs::cancel( RepairJob::NAME );
 	}
+
+	public function test_diagnostics_holds_every_field_and_site_health_the_same() {
+		$this->bob_site( 5, 'Secret Depot' );
+		$d = Status::diagnostics();
+		foreach ( array( 'Plugin version', 'WooCommerce version', 'WordPress version', 'PHP version', 'Database version', 'Web server', 'HPOS', 'HPOS compatibility sync', 'Checkout page', 'My account page', 'Endpoint slug', 'Menu label', 'Offer job sites at checkout', 'Show the job site in order emails', 'Keep data', 'Table version', 'Job sites active', 'Job sites archived', 'Customers with job sites', 'Linked orders', 'Last table error', 'Status', 'Home URL', 'Theme', 'Active plugins' ) as $key ) {
+			$this->assertArrayHasKey( $key, $d );
+		}
+		$this->assertSame( '1', $d['Job sites active'] );
+		$this->assertSame( 'Set', $d['My account page'] );
+		$this->assertSame( 'None', $d['Last table error'] );
+		$this->assertStringNotContainsString( 'Secret Depot', Status::diagnostics_text() );
+		$info = Status::site_health( array() );
+		$this->assertSame( 'Performant Customer Portal', $info['performant-customer-portal']['label'] );
+		$this->assertCount( count( $d ), $info['performant-customer-portal']['fields'] );
+		$this->assertFalse( $info['performant-customer-portal']['fields']['jobsitesactive']['private'] ?? false );
+	}
+
+	public function test_diagnostics_without_the_table() {
+		delete_option( Lifecycle::OPT_VERSION );
+		Lifecycle::set_state( 'table_error', 'boom' );
+		$d = Status::diagnostics();
+		$this->assertSame( '0', $d['Job sites active'] );
+		$this->assertSame( 'Not installed', $d['Table version'] );
+		$this->assertSame( 'boom', $d['Last table error'] );
+		Lifecycle::set_state( 'table_error', null );
+		Lifecycle::install();
+	}
 }

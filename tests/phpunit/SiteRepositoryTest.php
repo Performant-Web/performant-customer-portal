@@ -154,10 +154,15 @@ class SiteRepositoryTest extends WP_UnitTestCase {
 			$counts
 		);
 		$this->assertSame( 4, SiteRepository::store_count() );
+		$this->queries = array();
+		SiteRepository::store_counts();
+		$this->assertCount( 1, $this->queries );
 		$this->assertSame(
 			array(
 				'sites'     => 4,
 				'customers' => 2,
+				'active'    => 3,
+				'archived'  => 1,
 			),
 			SiteRepository::store_counts()
 		);

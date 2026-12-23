@@ -1,0 +1,209 @@
+<?php
+/**
+ * BlockIntegration: the Store API schema, the check and the link on the Checkout block (SPEC F3).
+ *
+ * @package Performant\CustomerPortal
+ */
+
+namespace Performant\CustomerPortal\Tests\Checkout;
+
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Performant\CustomerPortal\Checkout\BlockIntegration;
+use Performant\CustomerPortal\Checkout\SiteChoice;
+use Performant\CustomerPortal\Lifecycle;
+use Performant\CustomerPortal\Settings;
+use Performant\CustomerPortal\SiteRepository;
+use WP_UnitTestCase;
+
+/**
+ * Calls the hook callbacks with real orders and requests.
+ */
+class BlockIntegrationTest extends WP_UnitTestCase {
+
+	private const REFUSAL = "That job site can't be used. Choose another, or No job site.";
+
+	/**
+	 * Customer alice.
+	 *
+	 * @var int
+	 */
+	private int $alice;
+
+	/**
+	 * Customer bob.
+	 *
+	 * @var int
+	 */
+	private int $bob;
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WC_Order' ) || ! class_exists( RouteException::class ) ) {
+			$this->markTestSkipped( 'WooCommerce is not loaded.' );
+		}
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		Lifecycle::install();
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
+		$this->alice = self::factory()->user->create();
+		$this->bob   = self::factory()->user->create();
+		SiteChoice::forget();
+		BlockIntegration::forget();
+		Settings::forget_cache();
+	}
+
+	public function tear_down() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		delete_option( Lifecycle::OPT_VERSION );
+		delete_option( Lifecycle::OPT_STATE );
+		delete_option( Lifecycle::OPT_SETTINGS );
+		SiteChoice::forget();
+		BlockIntegration::forget();
+		Settings::forget_cache();
+		parent::tear_down();
+	}
+
+	private function site( int $customer, string $name = 'Site', string $status = 'active' ): int {
+		$id = SiteRepository::insert( $customer, array( 'name' => $name ) );
+		if ( 'active' !== $status ) {
+			SiteRepository::set_status( $id, $customer, $status );
+		}
+		return $id;
+	}
+
+	private function order( int $customer ): \WC_Order {
+		$order = new \WC_Order();
+		$order->set_customer_id( $customer );
+		$order->set_status( 'pending' );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Start a checkout request as the current user, then run the hook.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param mixed     $value The site_id sent, or null to send none.
+	 */
+	private function submit( \WC_Order $order, $value ): void {
+		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
+		BlockIntegration::record_user( null, array(), $request );
+		if ( null !== $value ) {
+			$request->set_param( 'extensions', array( BlockIntegration::NAMESPACE_ID => array( 'site_id' => $value ) ) );
+		}
+		BlockIntegration::on_update_order( $order, $request );
+	}
+
+	private function rows( int $order_id ): array {
+		global $wpdb;
+		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM `' . Lifecycle::links_table() . '` WHERE order_id = %d', $order_id ), ARRAY_A ); // phpcs:ignore WordPress.DB
+	}
+
+	private function refused( \WC_Order $order, $value ): void {
+		try {
+			$this->submit( $order, $value );
+			$this->fail( 'Expected a refusal.' );
+		} catch ( RouteException $e ) {
+			$this->assertSame( self::REFUSAL, $e->getMessage() );
+			$this->assertSame( 'perfportal_site', $e->getErrorCode() );
+			$this->assertSame( 400, $e->getCode() );
+		}
+		$this->assertSame( array(), $this->rows( $order->get_id() ) );
+	}
+
+	public function test_another_customers_or_archived_site_is_refused(): void {
+		wp_set_current_user( $this->alice );
+		$order = $this->order( $this->alice );
+		$this->refused( $order, $this->site( $this->bob ) );
+		$this->refused( $order, $this->site( $this->alice, 'Old', 'archived' ) );
+	}
+
+	public function test_a_guest_value_is_ignored(): void {
+		$site  = $this->site( $this->alice );
+		$order = $this->order( 0 );
+		wp_set_current_user( 0 );
+		$this->submit( $order, $site );
+		$this->assertSame( array(), $this->rows( $order->get_id() ) );
+	}
+
+	public function test_resubmitting_the_draft_replaces_then_removes_the_link(): void {
+		wp_set_current_user( $this->alice );
+		$smith = $this->site( $this->alice, 'Smith residence' );
+		$lake  = $this->site( $this->alice, 'Lake house' );
+		$order = $this->order( $this->alice );
+		$this->submit( $order, $smith );
+		$this->assertSame( $smith, (int) $this->rows( $order->get_id() )[0]['site_id'] );
+		$this->submit( $order, $lake );
+		$rows = $this->rows( $order->get_id() );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( $lake, (int) $rows[0]['site_id'] );
+		$this->submit( $order, 0 );
+		$this->assertSame( array(), $this->rows( $order->get_id() ) );
+	}
+
+	public function test_the_same_choice_twice_is_one_row_and_no_note(): void {
+		wp_set_current_user( $this->alice );
+		$site  = $this->site( $this->alice );
+		$order = $this->order( $this->alice );
+		$this->submit( $order, $site );
+		$this->submit( $order, $site );
+		$this->assertCount( 1, $this->rows( $order->get_id() ) );
+		$this->assertCount( 0, wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) );
+	}
+
+	public function test_a_user_logged_in_during_the_request_is_a_guest(): void {
+		wp_set_current_user( 0 );
+		$site    = $this->site( $this->alice );
+		$order   = $this->order( $this->alice );
+		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
+		BlockIntegration::record_user( null, array(), $request );
+		wp_set_current_user( $this->alice );
+		$request->set_param( 'extensions', array( BlockIntegration::NAMESPACE_ID => array( 'site_id' => $site ) ) );
+		BlockIntegration::on_update_order( $order, $request );
+		$this->assertSame( array(), $this->rows( $order->get_id() ) );
+	}
+
+	public function test_queries_are_two_one_and_zero(): void {
+		wp_set_current_user( $this->alice );
+		$site  = $this->site( $this->alice );
+		$order = $this->order( $this->alice );
+		$with  = $this->queries( fn() => $this->submit( $order, $site ) );
+		$none  = $this->queries( fn() => $this->submit( $order, 0 ) );
+		wp_set_current_user( 0 );
+		$guest = $this->queries( fn() => $this->submit( $order, $site ) );
+		$this->assertSame( array( 2, 1, 0 ), array( $with, $none, $guest ) );
+	}
+
+	public function test_the_checkout_schema_lists_site_id(): void {
+		wp_set_current_user( $this->alice );
+		$response = rest_do_request( new \WP_REST_Request( 'OPTIONS', '/wc/store/v1/checkout' ) );
+		$schema   = $response->get_data()['schema'] ?? array();
+		$this->assertArrayHasKey( 'site_id', $schema['properties']['extensions']['properties'][ BlockIntegration::NAMESPACE_ID ]['properties'] ?? array() );
+	}
+
+	/**
+	 * Count the queries issued from our own classes.
+	 *
+	 * @param callable $callback What to run.
+	 */
+	private function queries( callable $callback ): int {
+		$n      = 0;
+		$filter = function ( $sql ) use ( &$n ) {
+			foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+				$class = $frame['class'] ?? '';
+				if ( 0 === strpos( $class, 'Performant\\CustomerPortal\\' ) && false === strpos( $class, '\\Tests\\' ) && false === strpos( $class, 'OrderLinkUpkeep' ) ) {
+					++$n;
+					break;
+				}
+			}
+			return $sql;
+		};
+		add_filter( 'query', $filter );
+		$callback();
+		remove_filter( 'query', $filter );
+		return $n;
+	}
+}

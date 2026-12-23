@@ -1,0 +1,119 @@
+<?php
+/**
+ * The Checkout block's server side: the Store API schema, the check and the link (SPEC §9, F3).
+ *
+ * @package Performant\CustomerPortal
+ */
+
+namespace Performant\CustomerPortal\Checkout;
+
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+
+/**
+ * Registers `performant-portal.site_id` on the checkout request and acts on it.
+ */
+final class BlockIntegration {
+
+	const NAMESPACE_ID = 'performant-portal';
+
+	const ROUTE = '/wc/store/v1/checkout';
+
+	/**
+	 * The user logged in when the checkout request started.
+	 *
+	 * @var int
+	 */
+	private static int $request_user = 0;
+
+	/**
+	 * Hook the block checkout.
+	 */
+	public static function register(): void {
+		if ( did_action( 'woocommerce_blocks_loaded' ) ) {
+			self::on_blocks_loaded();
+		} else {
+			add_action( 'woocommerce_blocks_loaded', array( self::class, 'on_blocks_loaded' ) );
+		}
+		add_filter( 'rest_request_before_callbacks', array( self::class, 'record_user' ), 10, 3 );
+		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( self::class, 'on_update_order' ), 10, 2 );
+	}
+
+	/**
+	 * Register the schema: one optional integer, in no response (no data_callback, empty context).
+	 */
+	public static function on_blocks_loaded(): void {
+		if ( ! function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
+			return;
+		}
+		woocommerce_store_api_register_endpoint_data(
+			array(
+				'endpoint'        => 'checkout', // CheckoutSchema::IDENTIFIER.
+				'namespace'       => self::NAMESPACE_ID,
+				'schema_callback' => array( self::class, 'schema' ),
+				'schema_type'     => ARRAY_A,
+			)
+		);
+	}
+
+	/**
+	 * The extension's schema.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function schema(): array {
+		return array(
+			'site_id' => array(
+				'description' => __( 'The job site chosen for the order.', 'performant-customer-portal-for-woocommerce' ),
+				'type'        => array( 'integer', 'null' ),
+				'context'     => array(),
+				'optional'    => true,
+				'arg_options' => array(
+					'sanitize_callback' => static fn( $value ) => null === $value ? null : absint( $value ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Remember who was logged in before WooCommerce can create and log in a user during this request.
+	 *
+	 * @param mixed $response Response so far.
+	 * @param mixed $handler  Route handler.
+	 * @param mixed $request  The request.
+	 * @return mixed The response, untouched.
+	 */
+	public static function record_user( $response, $handler, $request ) {
+		unset( $handler );
+		if ( $request instanceof \WP_REST_Request && self::ROUTE === $request->get_route() ) {
+			self::$request_user = get_current_user_id();
+		}
+		return $response;
+	}
+
+	/**
+	 * Forget the recorded user.
+	 */
+	public static function forget(): void {
+		self::$request_user = 0;
+	}
+
+	/**
+	 * Check the choice and write the link, on every submission (the draft order is reused).
+	 *
+	 * @param mixed $order   The order.
+	 * @param mixed $request The Store API request.
+	 * @throws RouteException When the job site can't be used.
+	 */
+	public static function on_update_order( $order, $request ): void {
+		if ( ! $order instanceof \WC_Order || ! $request instanceof \WP_REST_Request ) {
+			return;
+		}
+		$extensions = $request['extensions'];
+		$raw        = is_array( $extensions ) && is_array( $extensions[ self::NAMESPACE_ID ] ?? null ) ? ( $extensions[ self::NAMESPACE_ID ]['site_id'] ?? 0 ) : 0;
+		$result     = SiteChoice::check( $raw, self::$request_user );
+		if ( 'refused' === $result['state'] ) {
+			throw new RouteException( 'perfportal_site', __( "That job site can't be used. Choose another, or No job site.", 'performant-customer-portal-for-woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput -- Not HTML; the Store API returns it as JSON.
+		}
+		SiteChoice::write( $order, false );
+	}
+}

@@ -129,9 +129,10 @@ final class SiteChoice {
 	/**
 	 * Write or remove the order's link, from the decision the check kept (F3 steps 1 to 4).
 	 *
-	 * @param \WC_Order $order The order.
+	 * @param \WC_Order $order  The order.
+	 * @param bool      $reread Read the job site again (classic); false trusts the check just made (block).
 	 */
-	public static function write( \WC_Order $order ): void {
+	public static function write( \WC_Order $order, bool $reread = true ): void {
 		$decision = self::$decision;
 		if ( null === $decision || 'ignored' === $decision['state'] ) {
 			return;
@@ -140,6 +141,10 @@ final class SiteChoice {
 		$order_id = $order->get_id();
 		if ( 'accepted' !== $decision['state'] || $decision['site_id'] < 1 || (int) $order->get_customer_id() !== $customer ) {
 			OrderLinks::unlink( $order_id );
+			return;
+		}
+		if ( ! $reread ) {
+			OrderLinks::link( $order, $decision['site_id'], $customer );
 			return;
 		}
 		$site = SiteRepository::find_for_customer( $decision['site_id'], $customer );

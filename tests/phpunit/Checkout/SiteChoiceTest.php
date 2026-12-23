@@ -64,7 +64,13 @@ class SiteChoiceTest extends WP_UnitTestCase {
 	}
 
 	private function site( int $customer, string $name = 'Site', string $status = 'active' ): int {
-		$id = SiteRepository::insert( $customer, array( 'name' => $name ) );
+		$id = SiteRepository::insert(
+			$customer,
+			array(
+				'name'    => $name,
+				'country' => 'CA',
+			)
+		);
 		if ( 'active' !== $status ) {
 			SiteRepository::set_status( $id, $customer, $status );
 		}
@@ -138,6 +144,66 @@ class SiteChoiceTest extends WP_UnitTestCase {
 		$this->assertSame( array( $a, $b ), array_column( $one, 'id' ) );
 		$this->assertSame( $one, $two );
 		$this->assertSame( 1, $n );
+	}
+
+	private function ship_only_to( array $countries ): void {
+		update_option( 'woocommerce_allowed_countries', 'specific' );
+		update_option( 'woocommerce_specific_allowed_countries', $countries );
+	}
+
+	public function test_offered_leaves_out_sites_in_countries_the_store_no_longer_ships_to(): void {
+		$this->ship_only_to( array( 'CA' ) );
+		$ca = SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'    => 'Smith residence',
+				'country' => 'CA',
+			)
+		);
+		SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'    => 'Miami yard',
+				'country' => 'US',
+			)
+		);
+		$n = $this->queries(
+			function () use ( &$offered ) {
+				$offered = SiteChoice::offered( $this->alice );
+			}
+		);
+		$this->assertSame( array( $ca ), array_column( $offered, 'id' ) );
+		$this->assertSame( 1, $n );
+	}
+
+	public function test_offered_is_empty_when_every_site_is_in_an_unshipped_country(): void {
+		$this->ship_only_to( array( 'CA' ) );
+		SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'    => 'Miami yard',
+				'country' => 'US',
+			)
+		);
+		$this->assertSame( array(), SiteChoice::offered( $this->alice ) );
+	}
+
+	public function test_a_posted_site_in_an_unshipped_country_is_still_accepted_and_linked(): void {
+		$this->ship_only_to( array( 'CA' ) );
+		$us = SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'    => 'Miami yard',
+				'country' => 'US',
+			)
+		);
+		$this->assertSame(
+			array(
+				'state'   => 'accepted',
+				'site_id' => $us,
+			),
+			SiteChoice::check( (string) $us, $this->alice )
+		);
 	}
 
 	public function test_offered_is_empty_without_a_query_when_off(): void {

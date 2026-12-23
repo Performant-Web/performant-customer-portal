@@ -50,7 +50,7 @@ final class SiteChoice {
 	}
 
 	/**
-	 * The customer's active job sites, A–Z; none without a query when the checkout choice is off for them.
+	 * The customer's active job sites in countries the store ships to, A–Z; none without a query when the checkout choice is off for them.
 	 *
 	 * @param int $user_id User id.
 	 * @return array<int,array<string,mixed>>
@@ -60,7 +60,9 @@ final class SiteChoice {
 			return array();
 		}
 		if ( ! isset( self::$offered[ $user_id ] ) ) {
-			self::$offered[ $user_id ] = SiteRepository::active_for_customer( $user_id );
+			// A site in a country the store no longer ships to stays listed (SPEC §12) but is not offered.
+			$shipping                  = WC()->countries->get_shipping_countries();
+			self::$offered[ $user_id ] = array_values( array_filter( SiteRepository::active_for_customer( $user_id ), fn( array $site ) => isset( $shipping[ $site['country'] ] ) ) );
 		}
 		return self::$offered[ $user_id ];
 	}

@@ -95,8 +95,9 @@ class ClassicFieldTest extends WP_UnitTestCase {
 		SiteRepository::insert(
 			$this->alice,
 			array(
-				'name' => 'Lake house',
-				'city' => 'Kingston',
+				'name'    => 'Lake house',
+				'city'    => 'Kingston',
+				'country' => 'CA',
 			)
 		);
 		wp_set_current_user( $this->alice );

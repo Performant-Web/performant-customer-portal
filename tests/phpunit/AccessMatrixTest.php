@@ -8,8 +8,15 @@
 namespace Performant\CustomerPortal\Tests;
 
 use Performant\CustomerPortal\Account\Endpoint;
+use Performant\CustomerPortal\Account\OrderDisplay;
 use Performant\CustomerPortal\Account\SiteForms;
+use Performant\CustomerPortal\Admin\OrderScreen;
 use Performant\CustomerPortal\Admin\Screen;
+use Performant\CustomerPortal\Checkout\BlockIntegration;
+use Performant\CustomerPortal\Checkout\BlockScripts;
+use Performant\CustomerPortal\Checkout\ClassicField;
+use Performant\CustomerPortal\Checkout\SiteChoice;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
@@ -296,5 +303,199 @@ class AccessMatrixTest extends PortalPageTestCase {
 		$this->assertStringStartsWith( 'redirect:', $this->run_action( $handlers[ Screen::CANCEL ] ) );
 		$this->assertFalse( RepairJob::status()['running'] );
 		unset( $_POST );
+	}
+
+	private const REFUSAL = "That job site can't be used. Choose another, or No job site.";
+
+	/**
+	 * Alice's linked order (Smith residence).
+	 */
+	private function alice_order(): \WC_Order {
+		return wc_get_order( $this->ids['orders']['alice'][0] );
+	}
+
+	private function links_of( int $order_id ): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM `' . Lifecycle::links_table() . '` WHERE order_id = %d', $order_id ) ); // phpcs:ignore WordPress.DB
+	}
+
+	/**
+	 * The view-order line, as WooCommerce draws it: only when its own view_order check passes.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param string    $endpoint view-order, order-received or order-pay.
+	 */
+	private function order_line( \WC_Order $order, string $endpoint ): string {
+		global $wp;
+		$wp->query_vars = array( $endpoint => (string) $order->get_id() );
+		$html           = $this->capture( fn() => do_action( 'woocommerce_order_details_after_order_table', $order ) ); // phpcs:ignore WordPress.NamingConventions
+		$wp->query_vars = array();
+		return $html;
+	}
+
+	/**
+	 * One column.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_orders_tab_and_view_order( string $who ) {
+		OrderDisplay::register();
+		Settings::forget_cache();
+		$this->act_as( $who );
+		$order = $this->alice_order();
+		$cell  = $this->capture( fn() => do_action( 'woocommerce_my_account_my_orders_column_' . OrderDisplay::COLUMN, $order ) ); // phpcs:ignore WordPress.NamingConventions
+		$line  = $this->order_line( $order, 'view-order' );
+		$can   = current_user_can( 'view_order', $order->get_id() ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's.
+		if ( 'alice' === $who ) {
+			$this->assertTrue( $can );
+			$this->assertSame( 'Smith residence', $cell );
+			$this->assertStringContainsString( 'Smith residence', $line );
+			return;
+		}
+		// WooCommerce refuses the page itself; and if it were drawn anyway, ours names nothing.
+		$this->assertFalse( $can, $who );
+		$this->assertSame( '—', $cell );
+		$this->assertSame( '', $line );
+	}
+
+	/**
+	 * One column.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_order_received_and_order_pay( string $who ) {
+		OrderDisplay::register();
+		Settings::forget_cache();
+		$this->act_as( $who );
+		$order = $this->alice_order();
+		foreach ( array( 'order-received', 'order-pay' ) as $endpoint ) {
+			$this->assertStringNotContainsString( 'Smith residence', $this->order_line( $order, $endpoint ), "$who $endpoint" );
+		}
+	}
+
+	/**
+	 * Classic checkout: validation, then the order is processed (when validation passed).
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_classic_checkout_with_alices_site( string $who ) {
+		$this->act_as( $who );
+		SiteChoice::forget();
+		Settings::forget_cache();
+		$before = $this->snapshot();
+		$order  = new \WC_Order();
+		$order->set_customer_id( get_current_user_id() );
+		$order->set_status( 'pending' );
+		$order->save();
+		$before = $this->snapshot();
+
+		$_POST['perfportal_site_id'] = (string) $this->ids['sites']['smith'];
+		$errors                      = new \WP_Error();
+		SiteChoice::on_validation( array(), $errors );
+		unset( $_POST['perfportal_site_id'] );
+
+		if ( in_array( $who, array( 'bob', 'sam' ), true ) ) {
+			$this->assertSame( self::REFUSAL, $errors->get_error_message( 'perfportal_site' ), $who );
+			$this->assertSame( $before, $this->snapshot(), "$who changed something" );
+			return;
+		}
+		$this->assertSame( array(), $errors->get_error_codes(), $who );
+		SiteChoice::on_processed( $order->get_id(), array(), $order );
+		$this->assertSame( 'alice' === $who ? 1 : 0, $this->links_of( $order->get_id() ), $who );
+	}
+
+	/**
+	 * Store API checkout.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_store_api_checkout_with_alices_site( string $who ) {
+		if ( ! class_exists( RouteException::class ) ) {
+			$this->markTestSkipped( 'The Store API is not loaded.' );
+		}
+		$this->act_as( $who );
+		SiteChoice::forget();
+		BlockIntegration::forget();
+		Settings::forget_cache();
+		$order = new \WC_Order();
+		$order->set_customer_id( get_current_user_id() );
+		$order->set_status( 'pending' );
+		$order->save();
+		$before  = $this->snapshot();
+		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
+		$request->set_param( 'extensions', array( BlockIntegration::NAMESPACE_ID => array( 'site_id' => $this->ids['sites']['smith'] ) ) );
+		BlockIntegration::record_user( null, array(), $request );
+		try {
+			BlockIntegration::on_update_order( $order, $request );
+			$refused = false;
+		} catch ( RouteException $e ) {
+			$refused = true;
+			$this->assertSame( self::REFUSAL, $e->getMessage() );
+		}
+		BlockIntegration::forget();
+		$this->assertSame( in_array( $who, array( 'bob', 'sam' ), true ), $refused, $who );
+		if ( $refused ) {
+			$this->assertSame( $before, $this->snapshot(), "$who changed something" );
+		}
+		$this->assertSame( 'alice' === $who ? 1 : 0, $this->links_of( $order->get_id() ), $who );
+	}
+
+	/**
+	 * What the checkout page is given: the classic select and the block's script data.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_checkout_page_data( string $who ) {
+		$this->act_as( $who );
+		SiteChoice::forget();
+		Settings::forget_cache();
+		$expected = array(
+			'visitor' => array(),
+			'alice'   => array( 'Smith residence', 'Lake house' ),
+			'bob'     => array( 'Bob depot', 'Bob yard' ),
+			'sam'     => array( 'Sam shed' ),
+		)[ $who ];
+		$every    = array( 'Smith residence', 'Lake house', 'Old job', 'Bob depot', 'Bob yard', 'Sam shed' );
+		$html     = $this->capture( array( ClassicField::class, 'render' ) );
+		$data     = wp_json_encode( ( new BlockScripts() )->get_script_data() );
+		foreach ( $every as $name ) {
+			$in = in_array( $name, $expected, true );
+			$this->assertSame( $in, str_contains( $html, $name ), "$who select $name" );
+			$this->assertSame( $in, str_contains( (string) $data, $name ), "$who block $name" );
+		}
+	}
+
+	/**
+	 * Sam only: the others have no admin access.
+	 */
+	public function test_order_screen_meta_box() {
+		get_userdata( $this->ids['users']['sam'] )->add_cap( 'edit_shop_orders' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's.
+		wp_set_current_user( 0 );
+		wp_set_current_user( $this->ids['users']['sam'] );
+		$this->assertTrue( current_user_can( 'edit_shop_orders' ) ); // phpcs:ignore WordPress.WP.Capabilities.Unknown
+		$order = $this->alice_order();
+		$html  = $this->capture( fn() => OrderScreen::render( $order ) );
+		foreach ( array( 'Smith residence', 'Lake house' ) as $name ) {
+			$this->assertStringContainsString( $name, $html );
+		}
+		foreach ( array( 'Bob depot', 'Bob yard', 'Sam shed' ) as $name ) {
+			$this->assertStringNotContainsString( $name, $html );
+		}
+		\WC_Admin_Meta_Boxes::$meta_box_errors = array();
+		$before                                = $this->snapshot();
+		$_POST                                 = array(
+			OrderScreen::NONCE    => wp_create_nonce( OrderScreen::NONCE ),
+			'perfportal_site_id'  => (string) $this->ids['sites']['bob_depot'],
+			'perfportal_site_was' => (string) $this->ids['sites']['smith'],
+		);
+		OrderScreen::save( $order->get_id() );
+		$_POST = array();
+		$this->assertSame( $before, $this->snapshot() );
+		$this->assertContains( "That job site belongs to another customer, so the order's job site wasn't changed.", \WC_Admin_Meta_Boxes::$meta_box_errors );
 	}
 }

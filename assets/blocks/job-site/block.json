@@ -1,0 +1,13 @@
+{
+	"apiVersion": 3,
+	"name": "performant-portal/job-site",
+	"title": "Job site",
+	"description": "Lets a customer with saved job sites choose one for the order.",
+	"category": "woocommerce",
+	"parent": [ "woocommerce/checkout-shipping-address-block" ],
+	"supports": { "align": false, "html": false, "multiple": false, "reusable": false, "inserter": false },
+	"attributes": {
+		"lock": { "type": "object", "default": { "remove": true, "move": true } }
+	},
+	"textdomain": "performant-customer-portal-for-woocommerce"
+}

@@ -33,3 +33,4 @@ After an order for a job site, WooCommerce may save that job site's address as t
 * WooCommerce > Customer Portal: a status line and the settings form.
 * Job sites can be saved, archived, restored and removed from My Account, with a notice after each.
 * The classic checkout offers a Job site select that fills the delivery address; the choice is recorded with the order.
+* The Checkout block has a Job site inner block that fills the delivery address and records the choice with the order.

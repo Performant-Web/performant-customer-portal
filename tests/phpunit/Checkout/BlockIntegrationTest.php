@@ -9,6 +9,7 @@ namespace Performant\CustomerPortal\Tests\Checkout;
 
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Performant\CustomerPortal\Checkout\BlockIntegration;
+use Performant\CustomerPortal\Checkout\BlockScripts;
 use Performant\CustomerPortal\Checkout\SiteChoice;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
@@ -205,5 +206,74 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$callback();
 		remove_filter( 'query', $filter );
 		return $n;
+	}
+
+	private function script_data(): array {
+		global $wpdb;
+		$before             = $wpdb->num_queries;
+		$data               = ( new BlockScripts() )->get_script_data();
+		$this->last_queries = $wpdb->num_queries - $before;
+		return $data['sites'];
+	}
+
+	/**
+	 * Queries the last script_data() call made.
+	 *
+	 * @var int
+	 */
+	private int $last_queries = 0;
+
+	public function test_script_data_holds_only_the_customers_active_sites(): void {
+		SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'      => 'Smith residence',
+				'address_1' => '12 Oak St',
+				'city'      => 'Toronto',
+				'state'     => 'ON',
+				'postcode'  => 'M4C 1A1',
+				'country'   => 'CA',
+			)
+		);
+		$this->site( $this->alice, 'Old', 'archived' );
+		$this->site( $this->bob, 'Bob site' );
+		wp_set_current_user( $this->alice );
+		$sites = $this->script_data();
+		$this->assertCount( 1, $sites );
+		$this->assertSame( array( 'id', 'label', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' ), array_keys( $sites[0] ) );
+		$this->assertSame( 'Smith residence — Toronto', $sites[0]['label'] );
+		$this->assertSame( '12 Oak St', $sites[0]['address_1'] );
+		$this->assertSame( array( BlockIntegration::NAMESPACE_ID ), array( ( new BlockScripts() )->get_name() ) );
+		$this->assertSame( array( BlockScripts::HANDLE ), ( new BlockScripts() )->get_script_handles() );
+	}
+
+	public function test_no_data_and_no_queries_for_a_guest_nobody_to_offer_to_or_a_refusal(): void {
+		$this->site( $this->alice, 'Smith residence' );
+		wp_set_current_user( 0 );
+		$this->assertSame( array(), $this->script_data() );
+		$this->assertSame( 0, $this->last_queries );
+		$this->assertSame( array(), ( new BlockScripts() )->get_script_handles() );
+
+		wp_set_current_user( $this->bob );
+		$this->assertSame( array(), $this->script_data() );
+
+		wp_set_current_user( $this->alice );
+		add_filter( 'perfportal_enabled_for_user', '__return_false' );
+		SiteChoice::forget();
+		Settings::forget_cache();
+		$this->assertSame( array(), $this->script_data() );
+		$this->assertSame( 0, $this->last_queries );
+		remove_filter( 'perfportal_enabled_for_user', '__return_false' );
+
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => 0 ) );
+		SiteChoice::forget();
+		Settings::forget_cache();
+		$this->assertSame( array(), $this->script_data() );
+	}
+
+	public function test_the_script_is_small(): void {
+		$file = dirname( __DIR__, 3 ) . '/assets/js/checkout-block.js';
+		$code = (string) file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- A local file.
+		$this->assertLessThanOrEqual( 6144, strlen( (string) gzencode( $code, 9 ) ) );
 	}
 }

@@ -85,7 +85,7 @@ final class ClassicField {
 	 *
 	 * @param array<string,mixed> $site The job site.
 	 */
-	private static function label( array $site ): string {
+	public static function label( array $site ): string {
 		$place = trim( ( '' !== $site['reference'] ? $site['reference'] . ', ' : '' ) . $site['city'], ', ' );
 		$label = $site['name'] . ( '' !== $place ? ' — ' . $place : '' );
 		/**

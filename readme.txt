@@ -15,6 +15,12 @@ Performant Customer Portal for WooCommerce is in development and not yet release
 
 Job sites in My Account: customers add, edit, archive, restore and remove their job sites from My Account > Job sites. Each action confirms with a WooCommerce notice, and a customer can only ever act on their own job sites.
 
+== Frequently Asked Questions ==
+
+= Why does the checkout open with "No job site" after I ordered for a job site? =
+
+After an order for a job site, WooCommerce may save that job site's address as the customer's delivery address in My account > Addresses. The next checkout opens with "No job site" selected; choose the job site again to fill the delivery address.
+
 == Changelog ==
 
 = 0.1.0 =
@@ -23,3 +29,4 @@ Job sites in My Account: customers add, edit, archive, restore and remove their 
 * My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.
 * WooCommerce > Customer Portal: a status line and the settings form.
 * Job sites can be saved, archived, restored and removed from My Account, with a notice after each.
+* The classic checkout offers a Job site select that fills the delivery address; the choice is recorded with the order.

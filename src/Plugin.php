@@ -39,6 +39,7 @@ final class Plugin {
 		Emails\EmailLine::register();
 		Privacy::register();
 		Jobs\RepairJob::register();
+		Cli::register();
 
 		if ( ! is_admin() ) {
 			Account\OrderDisplay::register();

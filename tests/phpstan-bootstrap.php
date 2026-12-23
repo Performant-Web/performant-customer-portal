@@ -30,3 +30,4 @@ class WC_Order { // phpcs:ignore
 		return null;
 	}
 }
+

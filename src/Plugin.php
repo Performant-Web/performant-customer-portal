@@ -34,6 +34,7 @@ final class Plugin {
 		Http\NoCache::register();
 		Checkout\SiteChoice::register();
 		Checkout\ClassicField::register();
+		Checkout\BlockIntegration::register();
 		OrderLinkUpkeep::register();
 		Privacy::register();
 

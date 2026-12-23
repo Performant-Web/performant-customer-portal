@@ -44,6 +44,7 @@ final class Plugin {
 
 		if ( is_admin() ) {
 			Admin\Screen::register();
+			Admin\OrderScreen::register();
 		}
 
 		// The action fires only when WooCommerce is active, at its init, which comes after plugins_loaded.

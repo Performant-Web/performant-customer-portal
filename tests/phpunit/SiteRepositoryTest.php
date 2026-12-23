@@ -125,6 +125,18 @@ class SiteRepositoryTest extends WP_UnitTestCase {
 		$this->assertCount( 21, SiteRepository::active_for_customer( self::ALICE ) );
 	}
 
+	public function test_all_for_customer_is_active_then_archived_in_one_query() {
+		$this->add( self::ALICE, 'Zed' );
+		$this->add( self::ALICE, 'Old job', 'archived' );
+		$this->add( self::ALICE, 'Alpha' );
+		$this->add( self::BOB, 'Bobs' );
+		$this->capture();
+		$names = wp_list_pluck( SiteRepository::all_for_customer( self::ALICE ), 'name' );
+		$this->assertSame( array( 'Alpha', 'Zed', 'Old job' ), $names );
+		$this->assertCount( 1, $this->queries );
+		$this->assertSame( array(), SiteRepository::all_for_customer( 0 ) );
+	}
+
 	public function test_counts_come_from_one_query() {
 		$this->add( self::ALICE, 'a' );
 		$this->add( self::ALICE, 'b' );

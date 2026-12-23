@@ -68,6 +68,22 @@ final class SiteRepository {
 	}
 
 	/**
+	 * Every job site of a customer, active A–Z then archived A–Z, in one query (bounded by the cap).
+	 *
+	 * @param int $customer_id Customer id.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function all_for_customer( int $customer_id ): array {
+		if ( $customer_id < 1 || ! Lifecycle::ready() ) {
+			return array();
+		}
+		global $wpdb;
+		$table = Lifecycle::sites_table();
+		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE customer_id = %d ORDER BY (status = 'archived') ASC, name ASC, id ASC LIMIT 1000", $customer_id ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name; the limit is a safety net above the cap.
+		return array_map( array( self::class, 'typed' ), (array) $rows );
+	}
+
+	/**
 	 * Active, archived and total counts for a customer, in one query.
 	 *
 	 * @param int $customer_id Customer id.

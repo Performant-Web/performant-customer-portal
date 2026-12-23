@@ -19,6 +19,28 @@ final class SitesPage {
 	const NONCE = 'perfportal_site';
 
 	/**
+	 * A refused save's values, errors and form error, set by SiteForms for this request.
+	 *
+	 * @var array{values: array<string,string>, errors: array<string,string>, form_error: string}|null
+	 */
+	private static ?array $pending = null;
+
+	/**
+	 * Keep what the customer entered so the form is drawn again with it.
+	 *
+	 * @param array<string,string> $values     Entered values.
+	 * @param array<string,string> $errors     Field errors.
+	 * @param string               $form_error Error for the whole form.
+	 */
+	public static function set_pending_form( array $values, array $errors, string $form_error ): void {
+		self::$pending = array(
+			'values'     => $values,
+			'errors'     => $errors,
+			'form_error' => $form_error,
+		);
+	}
+
+	/**
 	 * Draw the active or archived list (3 queries of ours or fewer, SPEC §10).
 	 *
 	 * @param array<string,mixed> $route The route from Endpoint.
@@ -58,6 +80,11 @@ final class SitesPage {
 	public static function render_form( array $route, ?array $values = null, array $errors = array(), string $form_error = '' ): void {
 		$site    = isset( $route['site'] ) && is_array( $route['site'] ) ? $route['site'] : null;
 		$site_id = $site ? (int) $site['id'] : 0;
+		if ( null === $values && null !== self::$pending ) {
+			$values     = self::$pending['values'];
+			$errors     = self::$pending['errors'];
+			$form_error = self::$pending['form_error'];
+		}
 		if ( null === $values ) {
 			$values = $site ? array_map( 'strval', array_intersect_key( $site, array_flip( SiteRepository::FIELDS ) ) ) : array();
 		}

@@ -13,9 +13,12 @@ Customers save their job sites, choose one at checkout, and see each job's order
 
 Performant Customer Portal for WooCommerce is in development and not yet released.
 
+Job sites in My Account: customers add, edit, archive, restore and remove their job sites from My Account > Job sites. Each action confirms with a WooCommerce notice, and a customer can only ever act on their own job sites.
+
 == Changelog ==
 
 = 0.1.0 =
 * In development.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.
 * My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.
+* Job sites can be saved, archived, restored and removed from My Account, with a notice after each.

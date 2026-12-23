@@ -78,6 +78,8 @@ final class Lifecycle {
 			self::set_state( 'table_error', $error );
 			return $error;
 		}
+		// Stored (autoloaded) so the front end reads the settings from the preloaded options, not a query for a missing row.
+		add_option( self::OPT_SETTINGS, array(), '', true );
 		update_option( self::OPT_VERSION, self::DB_VERSION, true );
 		self::set_state( 'table_error', null );
 		return '';

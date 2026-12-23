@@ -36,6 +36,10 @@ final class Plugin {
 		Checkout\ClassicField::register();
 		OrderLinkUpkeep::register();
 
+		if ( ! is_admin() ) {
+			Account\OrderDisplay::register();
+		}
+
 		if ( is_admin() ) {
 			Admin\Screen::register();
 		}

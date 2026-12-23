@@ -27,6 +27,7 @@ After an order for a job site, WooCommerce may save that job site's address as t
 
 = 0.1.0 =
 * In development.
+* The link repair: a background job that deletes or corrects order links that drifted (an order deleted or moved to another customer, a job site removed), and starts by itself on activation when links exist.
 * An order that moves to another customer, or becomes a guest order, loses its job site, with a private order note.
 * Order emails can show the job site, when "Show the job site in order emails" is on: one line in HTML and plain text, for the customer and the store.
 * Privacy: personal data export and erasure for job sites and their order links, and suggested privacy-policy text.

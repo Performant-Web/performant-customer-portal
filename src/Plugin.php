@@ -38,6 +38,7 @@ final class Plugin {
 		OrderLinkUpkeep::register();
 		Emails\EmailLine::register();
 		Privacy::register();
+		Jobs\RepairJob::register();
 
 		if ( ! is_admin() ) {
 			Account\OrderDisplay::register();

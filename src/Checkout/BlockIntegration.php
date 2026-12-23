@@ -34,8 +34,20 @@ final class BlockIntegration {
 		} else {
 			add_action( 'woocommerce_blocks_loaded', array( self::class, 'on_blocks_loaded' ) );
 		}
+		add_action( 'woocommerce_blocks_checkout_block_registration', array( self::class, 'register_block' ) );
 		add_filter( 'rest_request_before_callbacks', array( self::class, 'record_user' ), 10, 3 );
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( self::class, 'on_update_order' ), 10, 2 );
+	}
+
+	/**
+	 * Hand WooCommerce the inner block's integration.
+	 *
+	 * @param mixed $registry The checkout block's integration registry.
+	 */
+	public static function register_block( $registry ): void {
+		if ( is_object( $registry ) && method_exists( $registry, 'register' ) ) {
+			$registry->register( new BlockScripts() );
+		}
 	}
 
 	/**

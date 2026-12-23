@@ -37,6 +37,7 @@ if ( ! Performant\CustomerPortal\Requirements::are_met( PHP_VERSION, get_bloginf
 
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\CustomerPortal\Autoloader::register( __DIR__ . '/src' );
+require_once __DIR__ . '/src/functions.php';
 
 add_action( 'plugins_loaded', array( Performant\CustomerPortal\Plugin::class, 'boot' ) );
 

@@ -32,6 +32,7 @@ final class Plugin {
 		Account\Endpoint::register();
 		Account\SiteForms::register();
 		Http\NoCache::register();
+		OrderLinkUpkeep::register();
 
 		if ( is_admin() ) {
 			Admin\Screen::register();

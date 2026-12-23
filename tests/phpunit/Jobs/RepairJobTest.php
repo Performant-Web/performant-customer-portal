@@ -42,6 +42,7 @@ class RepairJobTest extends WP_UnitTestCase {
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
 		delete_option( Lifecycle::OPT_VERSION );
 		delete_option( Lifecycle::OPT_STATE );
+		remove_all_filters( 'perfportal_repair_batch_secs' );
 		parent::tear_down();
 	}
 
@@ -183,6 +184,37 @@ class RepairJobTest extends WP_UnitTestCase {
 		$this->assertSame( 'cancelled', RepairJob::last()['result'] );
 		$this->assertSame( 200, RepairJob::last()['checked'] );
 		$this->assertSame( 250, $this->count_rows() );
+		$this->assertFalse( Jobs::is_scheduled( RepairJob::NAME ) );
+	}
+
+	/**
+	 * A batch cut short by the time limit must not look finished: the rows after the cut are still to do.
+	 */
+	public function test_a_batch_cut_short_by_time_is_not_finished() {
+		$this->bulk( 3 );
+		add_filter( 'perfportal_repair_batch_secs', '__return_zero' );
+		$this->assertTrue( RepairJob::start() );
+		Jobs::run( RepairJob::NAME, false );
+		$this->assertTrue( RepairJob::status()['running'], 'One row fits in the time limit; two are left.' );
+		do {
+			Jobs::run( RepairJob::NAME, false );
+		} while ( RepairJob::status()['running'] );
+		$this->assertSame( 3, RepairJob::last()['checked'] );
+		$this->assertSame( 3, RepairJob::last()['deleted'] );
+		$this->assertSame( 'done', RepairJob::last()['result'] );
+	}
+
+	/**
+	 * Deactivating the plugin cancels a repair that is under way and keeps what was done.
+	 */
+	public function test_deactivation_cancels_a_running_repair() {
+		$this->bulk( 450 );
+		$this->assertTrue( RepairJob::start() );
+		Jobs::run( RepairJob::NAME, false );
+		Lifecycle::deactivate();
+		$this->assertFalse( RepairJob::status()['running'] );
+		$this->assertSame( 'cancelled', RepairJob::last()['result'] );
+		$this->assertSame( 200, RepairJob::last()['checked'] );
 		$this->assertFalse( Jobs::is_scheduled( RepairJob::NAME ) );
 	}
 

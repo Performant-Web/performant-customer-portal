@@ -111,9 +111,10 @@ final class RepairJob {
 		$rows   = (array) $rows;
 		$owners = SiteRepository::owners( array_column( $rows, 'site_id' ) );
 		$start  = time();
+		$limit  = (int) apply_filters( 'perfportal_repair_batch_secs', self::BATCH_SECS );
 		$count  = 0;
 		foreach ( $rows as $row ) {
-			if ( $count > 0 && time() - $start >= self::BATCH_SECS ) {
+			if ( $count > 0 && time() - $start >= $limit ) {
 				break;
 			}
 			$outcome = self::check_row( $row, $owners );
@@ -126,10 +127,11 @@ final class RepairJob {
 			}
 			$data['cursor'] = (int) $row['order_id'];
 		}
+		// Finished only when the fetch came back short and every fetched row was checked; a time cut leaves rows for the next batch.
 		return array(
 			'data'      => $data,
 			'processed' => $count,
-			'finished'  => count( $rows ) < self::BATCH_ROWS,
+			'finished'  => count( $rows ) < self::BATCH_ROWS && count( $rows ) === $count,
 		);
 	}
 

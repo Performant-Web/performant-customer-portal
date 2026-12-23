@@ -94,10 +94,19 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertTrue( Jobs::status( 'demo' )['running'], 'Cancel waits for the batch that is working.' );
 	}
 
-	public function test_wp_cron_is_used_without_action_scheduler() {
+	/**
+	 * Start schedules a batch and cancel removes it, checked on the runner that is actually loaded.
+	 * Action Scheduler is used when its data store is ready, otherwise WP-Cron; the test asserts on that runner's own API.
+	 */
+	public function test_scheduled_batch_is_found_and_removed_on_cancel() {
 		$this->assertTrue( Jobs::start( 'demo', 30 ) );
-		// Whatever runner is in use, the batch is findable through the same check, and removed on cancel.
+		if ( function_exists( 'as_next_scheduled_action' ) && function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( Jobs::HOOK, array( 'demo' ), Jobs::GROUP ) ) {
+			$this->assertNotFalse( as_next_scheduled_action( Jobs::HOOK, array( 'demo' ), Jobs::GROUP ), 'Action Scheduler holds the batch.' );
+		} else {
+			$this->assertNotFalse( wp_next_scheduled( Jobs::HOOK, array( 'demo' ) ), 'WP-Cron holds the batch.' );
+		}
 		Jobs::cancel( 'demo' );
+		$this->assertFalse( Jobs::is_scheduled( 'demo' ) );
 		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'demo' ) ) );
 	}
 }

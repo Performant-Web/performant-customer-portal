@@ -10,7 +10,7 @@ import { setPluginStatus } from '../utils/main-flow';
 // own nonce for an action (`nonce_for`).
 const REST: string[] = [];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [];
+const ADMIN_POST: string[] = [ 'admin_post_perfportal_settings' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
@@ -29,5 +29,16 @@ test.describe( 'Org pain suite: our entry points', () => {
 		expect( found.rest, 'REST routes of ours (add them to this spec)' ).toEqual( REST );
 		expect( found.ajax, 'admin-ajax actions of ours (add them to this spec)' ).toEqual( AJAX );
 		expect( found.admin_post, 'admin-post actions of ours (add them to this spec)' ).toEqual( ADMIN_POST );
+	} );
+
+	test( 'perfportal_settings refuses anonymous requests and a wrong nonce', async ( { page, playwright, baseURL } ) => {
+		const form = { action: 'perfportal_settings', label: 'Hacked', slug: 'hacked' };
+		const anonymous = await playwright.request.newContext( { baseURL } );
+		const refused = await anonymous.post( '/wp-admin/admin-post.php', { form, maxRedirects: 0 } );
+		expect( refused.status(), 'anonymous' ).toBeGreaterThanOrEqual( 400 );
+		await anonymous.dispose();
+
+		const wrong = await page.request.post( '/wp-admin/admin-post.php', { form: { ...form, _wpnonce: 'wrong' }, maxRedirects: 0 } );
+		expect( wrong.status(), 'wrong nonce' ).toBe( 403 );
 	} );
 } );

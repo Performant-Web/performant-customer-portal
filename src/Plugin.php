@@ -36,6 +36,7 @@ final class Plugin {
 		Checkout\ClassicField::register();
 		Checkout\BlockIntegration::register();
 		OrderLinkUpkeep::register();
+		Emails\EmailLine::register();
 		Privacy::register();
 
 		if ( ! is_admin() ) {

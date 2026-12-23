@@ -15,6 +15,8 @@ Performant Customer Portal for WooCommerce is in development and not yet release
 
 Job sites in My Account: customers add, edit, archive, restore and remove their job sites from My Account > Job sites. Each action confirms with a WooCommerce notice, and a customer can only ever act on their own job sites.
 
+Job site in order emails: with "Show the job site in order emails" on, WooCommerce's order emails to the customer and to the store carry the line "Job site: name (reference)". We send no email of our own.
+
 == Frequently Asked Questions ==
 
 = Why does the checkout open with "No job site" after I ordered for a job site? =
@@ -26,6 +28,7 @@ After an order for a job site, WooCommerce may save that job site's address as t
 = 0.1.0 =
 * In development.
 * An order that moves to another customer, or becomes a guest order, loses its job site, with a private order note.
+* Order emails can show the job site, when "Show the job site in order emails" is on: one line in HTML and plain text, for the customer and the store.
 * Privacy: personal data export and erasure for job sites and their order links, and suggested privacy-policy text.
 * Privacy: a deleted user's job sites and order links are removed, on one site, or on every site when the user is deleted from a network.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.

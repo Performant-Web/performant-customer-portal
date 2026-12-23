@@ -89,4 +89,53 @@ test.describe( 'Classic checkout: job site', () => {
 		await expect( page.locator( '#perfportal_site_id' ) ).toHaveValue( '0' );
 		await context.close();
 	} );
+
+	// F3 "Given 'Force shipping to the customer billing address' on, when 'Smith residence' is chosen, then no field changes, and the order is linked".
+	test( 'with delivery forced to the billing address, choosing a job site changes no field and links the order', async ( { browser } ) => {
+		testsCli( 'wp option update woocommerce_ship_to_destination billing_only' );
+		const context = await portalContext( browser, 'alice' );
+		const page = await context.newPage();
+		await page.goto( '/?add-to-cart=' + ids.products.simple );
+		await page.goto( `/?page_id=${ pageId }` );
+
+		const fill: Record< string, string > = {
+			billing_first_name: 'Alice',
+			billing_last_name: 'Lab',
+			billing_address_1: '1 Elm St',
+			billing_city: 'Ottawa',
+			billing_postcode: 'K1A 0B1',
+			billing_phone: '6135550100',
+			billing_email: 'alice@example.test',
+		};
+		for ( const [ id, value ] of Object.entries( fill ) ) {
+			await page.locator( `#${ id }` ).fill( value );
+		}
+		await page.locator( '#billing_country' ).selectOption( 'CA' );
+		await page.locator( '#billing_state' ).selectOption( 'ON' );
+		await expect( page.locator( '#shipping_address_1' ) ).toBeHidden();
+
+		const fields = () =>
+			page.evaluate( () =>
+				Object.fromEntries(
+					Array.from( document.querySelectorAll< HTMLInputElement >( 'form.checkout input, form.checkout select, form.checkout textarea' ) )
+						.filter( ( el ) => el.name && el.name !== 'perfportal_site_id' && el.type !== 'radio' && el.type !== 'checkbox' )
+						.map( ( el ) => [ el.name, el.value ] )
+				)
+			);
+		const before = await fields();
+		await page.locator( '#perfportal_site_id' ).selectOption( { label: 'Smith residence — J-104, Toronto' } );
+		await page.waitForLoadState( 'networkidle' );
+		expect( await fields() ).toEqual( before );
+
+		await page.locator( '#payment_method_cheque' ).check();
+		await page.locator( '#place_order' ).click();
+		await page.waitForURL( /order-received/ );
+		const orderId = Number( page.url().match( /order-received\/(\d+)/ )?.[ 1 ] ?? new URL( page.url() ).searchParams.get( 'order-received' ) );
+		expect( orderId ).toBeGreaterThan( 0 );
+		const out = testsCli(
+			`wp eval 'global $wpdb; $o = wc_get_order( ${ orderId } ); echo $o->get_billing_address_1(), "|", $o->get_billing_city(), "|", $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM " . \\Performant\\CustomerPortal\\Lifecycle::links_table() . " WHERE order_id = %d AND site_id = %d", ${ orderId }, ${ ids.sites.smith } ) );'`
+		).trim();
+		expect( out ).toBe( '1 Elm St|Ottawa|1' );
+		await context.close();
+	} );
 } );

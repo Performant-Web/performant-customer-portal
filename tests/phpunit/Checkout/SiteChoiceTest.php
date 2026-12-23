@@ -18,6 +18,8 @@ use WP_UnitTestCase;
  */
 class SiteChoiceTest extends WP_UnitTestCase {
 
+	use CheckoutLab;
+
 	private const NOTE = 'Job site not recorded: it was archived or removed during checkout.';
 
 	/**
@@ -60,6 +62,8 @@ class SiteChoiceTest extends WP_UnitTestCase {
 		SiteChoice::forget();
 		Settings::forget_cache();
 		unset( $_POST['perfportal_site_id'] );
+		$this->lab_down();
+		$_POST = array();
 		parent::tear_down();
 	}
 
@@ -350,5 +354,74 @@ class SiteChoiceTest extends WP_UnitTestCase {
 			}
 		);
 		$this->assertSame( array( 3, 1, 0 ), array( $with, $none, $guest ) );
+	}
+
+	/**
+	 * The setups of SPEC §11 for the classic checkout.
+	 *
+	 * @return array<string,array{0:string,1:string,2:bool}>
+	 */
+	public function setups(): array {
+		return array(
+			'force shipping to the billing address' => array( 'billing_only', 'simple', false ),
+			'a cart that needs no shipping'         => array( 'shipping', 'virtual', false ),
+			'a different delivery address'          => array( 'shipping', 'simple', true ),
+		);
+	}
+
+	/**
+	 * One case per setup of the provider.
+	 *
+	 * @dataProvider setups
+	 *
+	 * @param string $destination woocommerce_ship_to_destination.
+	 * @param string $product     Key of the product in the cart.
+	 * @param bool   $elsewhere   Whether a delivery address is posted.
+	 */
+	public function test_each_setup_places_and_links_the_order_and_keeps_the_addresses( string $destination, string $product, bool $elsewhere ): void {
+		$this->lab_up();
+		update_option( 'woocommerce_ship_to_destination', $destination );
+		$smith    = $this->site( $this->alice, 'Smith residence' );
+		$baseline = $this->place_classic( 0, array( $this->lab[ $product ] ), $elsewhere );
+		$linked   = $this->place_classic( $smith, array( $this->lab[ $product ] ), $elsewhere );
+		$this->assert_linked_and_addresses_untouched( $linked->get_id(), $baseline->get_id(), $smith );
+		if ( $elsewhere ) {
+			$this->assertSame( '9 Pine Rd', $linked->get_shipping_address_1() );
+		}
+	}
+
+	/**
+	 * The three tax modes of SPEC §11.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public function tax_modes(): array {
+		return array(
+			'taxes off'                    => array( 'off' ),
+			'prices entered excluding tax' => array( 'excl' ),
+			'prices entered including tax' => array( 'incl' ),
+		);
+	}
+
+	/**
+	 * One case per setup of the provider.
+	 *
+	 * @dataProvider tax_modes
+	 *
+	 * @param string $mode off|excl|incl.
+	 */
+	public function test_totals_are_the_same_with_and_without_a_job_site( string $mode ): void {
+		$this->lab_up();
+		$this->tax_mode( $mode );
+		$smith    = $this->site( $this->alice, 'Smith residence' );
+		$cart     = array( $this->lab['simple'], $this->lab['variation'] );
+		$without  = $this->place_classic( 0, $cart );
+		$with     = $this->place_classic( $smith, $cart );
+		$expected = $this->money( $without );
+		$this->assertGreaterThan( 0, (float) $expected['total'] );
+		$this->assertCount( 2, $expected['lines'] );
+		$this->assertGreaterThan( 0, (float) $expected['shipping'], 'The cart pays for shipping, so the comparison covers it.' );
+		$this->assertSame( 'off' === $mode, 0.0 === (float) $expected['tax'] );
+		$this->assertSame( (string) wp_json_encode( $expected ), (string) wp_json_encode( $this->money( $with ) ) );
 	}
 }

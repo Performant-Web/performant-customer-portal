@@ -77,6 +77,55 @@ test.describe( 'Checkout block: job site', () => {
 		await context.close();
 	} );
 
+	// F3 with local pickup (SPEC §11, §15 question 2): WooCommerce draws our block even when pickup is chosen and there is no delivery address,
+	// so the choice shows, no address field changes, and the order is linked.
+	test( 'with local pickup chosen, choosing a job site changes no address field and links the order', async ( { browser } ) => {
+		const keep = testsCli( `wp eval 'echo base64_encode( wp_json_encode( array( get_option( "woocommerce_pickup_location_settings", false ), get_option( "pickup_location_pickup_locations", false ) ) ) );'` ).trim();
+		testsCli(
+			`wp eval 'update_option( "woocommerce_pickup_location_settings", array( "enabled" => "yes", "title" => "Local pickup", "tax_status" => "taxable", "cost" => "" ) ); update_option( "pickup_location_pickup_locations", array( array( "name" => "Depot", "address" => array( "address_1" => "1 Depot Rd", "city" => "Ottawa", "state" => "ON", "postcode" => "K1A 0B1", "country" => "CA" ), "details" => "", "enabled" => true ) ) ); WC_Cache_Helper::get_transient_version( "shipping", true );'`
+		);
+		try {
+			const context = await portalContext( browser, 'alice' );
+			const page = await context.newPage();
+			await page.goto( '/?add-to-cart=' + ids.products.simple );
+			await page.goto( `/?page_id=${ pageId }` );
+			await page.getByText( /^\s*(local )?pickup\s*$/i ).first().click();
+			await expect( page.locator( '#shipping-address_1' ) ).toHaveCount( 0 );
+			const select = page.locator( '#perfportal-site-id' );
+			await expect( select ).toHaveCount( 1 );
+
+			// WooCommerce shows the billing address as a card when the customer has one saved, or as a form.
+			if ( await page.locator( '#billing-address_1' ).isVisible() ) {
+				await page.locator( '#billing-first_name' ).fill( 'Alice' );
+				await page.locator( '#billing-last_name' ).fill( 'Lab' );
+				await page.locator( '#billing-country' ).selectOption( 'CA' );
+				await page.locator( '#billing-address_1' ).fill( '1 Elm St' );
+				await page.locator( '#billing-city' ).fill( 'Ottawa' );
+				await page.locator( '#billing-state' ).selectOption( { label: 'Ontario' } );
+				await page.locator( '#billing-postcode' ).fill( 'K1A 0B1' );
+			}
+			const address = () => page.evaluate( () => Array.from( document.querySelectorAll< HTMLInputElement >( 'form input[id^="billing-"], form select[id^="billing-"]' ) ).map( ( el ) => el.id + '=' + el.value ) );
+			const before = await address();
+			await select.selectOption( { label: 'Smith residence — J-104, Toronto' } );
+			await page.waitForLoadState( 'networkidle' );
+			expect( await address() ).toEqual( before );
+			await expect( page.locator( '#shipping-address_1' ) ).toHaveCount( 0 );
+			await page.getByRole( 'button', { name: /place order/i } ).click();
+			await page.waitForURL( /order-received/ );
+			const orderId = Number( page.url().match( /order-received\/(\d+)/ )?.[ 1 ] ?? new URL( page.url() ).searchParams.get( 'order-received' ) );
+			expect( orderId ).toBeGreaterThan( 0 );
+			const out = testsCli(
+				`wp eval 'global $wpdb; $o = wc_get_order( ${ orderId } ); echo $o->get_billing_address_1(), "|", $o->get_billing_city(), "|", $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM " . \\Performant\\CustomerPortal\\Lifecycle::links_table() . " WHERE order_id = %d AND site_id = %d", ${ orderId }, ${ ids.sites.smith } ) );'`
+			).trim();
+			expect( out ).toBe( '1 Elm St|Ottawa|1' );
+			await context.close();
+		} finally {
+			testsCli(
+				`wp eval '$v = json_decode( base64_decode( "${ keep }" ), true ); $v[0] ? update_option( "woocommerce_pickup_location_settings", $v[0] ) : delete_option( "woocommerce_pickup_location_settings" ); $v[1] ? update_option( "pickup_location_pickup_locations", $v[1] ) : delete_option( "pickup_location_pickup_locations" );'`
+			);
+		}
+	} );
+
 	test( 'a guest sees nothing of ours and no console problem of ours', async ( { browser } ) => {
 		const context = await portalContext( browser, null );
 		const page = await context.newPage();

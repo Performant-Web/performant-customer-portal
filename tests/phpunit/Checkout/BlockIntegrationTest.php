@@ -21,6 +21,8 @@ use WP_UnitTestCase;
  */
 class BlockIntegrationTest extends WP_UnitTestCase {
 
+	use CheckoutLab;
+
 	private const REFUSAL = "That job site can't be used. Choose another, or No job site.";
 
 	/**
@@ -58,12 +60,15 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 	public function tear_down() {
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		// The next separate process deletes the orders earlier tests committed, and our upkeep needs the tables for that.
+		Lifecycle::install();
 		delete_option( Lifecycle::OPT_VERSION );
 		delete_option( Lifecycle::OPT_STATE );
 		delete_option( Lifecycle::OPT_SETTINGS );
 		SiteChoice::forget();
 		BlockIntegration::forget();
 		Settings::forget_cache();
+		$this->lab_down();
 		parent::tear_down();
 	}
 
@@ -275,5 +280,79 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$file = dirname( __DIR__, 3 ) . '/assets/js/checkout-block.js';
 		$code = (string) file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- A local file.
 		$this->assertLessThanOrEqual( 6144, strlen( (string) gzencode( $code, 9 ) ) );
+	}
+
+	/**
+	 * The setups of SPEC §11 for the Checkout block.
+	 *
+	 * @return array<string,array{0:string,1:string,2:string[]}>
+	 */
+	public function setups(): array {
+		return array(
+			'force shipping to the billing address' => array( 'billing_only', 'simple', array() ),
+			'a cart that needs no shipping'         => array( 'shipping', 'virtual', array() ),
+			'local pickup'                          => array( 'shipping', 'simple', array( 'pickup' ) ),
+			'billing different from delivery'       => array( 'shipping', 'simple', array( 'other_billing' ) ),
+		);
+	}
+
+	/**
+	 * A Store API checkout leaves global state behind, so each case has its own process.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider setups
+	 *
+	 * @param string   $destination woocommerce_ship_to_destination.
+	 * @param string   $product     Key of the product in the cart.
+	 * @param string[] $options     Options of place_block().
+	 */
+	public function test_each_setup_places_and_links_the_order_and_keeps_the_addresses( string $destination, string $product, array $options ): void {
+		$this->lab_up();
+		update_option( 'woocommerce_ship_to_destination', $destination );
+		if ( in_array( 'pickup', $options, true ) ) {
+			$this->enable_pickup();
+		}
+		$smith    = $this->site( $this->alice, 'Smith residence' );
+		$baseline = $this->place_block( 0, array( $this->lab[ $product ] ), $options );
+		$linked   = $this->place_block( $smith, array( $this->lab[ $product ] ), $options );
+		$this->assert_linked_and_addresses_untouched( $linked->get_id(), $baseline->get_id(), $smith );
+	}
+
+	/**
+	 * The three tax modes of SPEC §11.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public function tax_modes(): array {
+		return array(
+			'taxes off'                    => array( 'off' ),
+			'prices entered excluding tax' => array( 'excl' ),
+			'prices entered including tax' => array( 'incl' ),
+		);
+	}
+
+	/**
+	 * One case per tax mode.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider tax_modes
+	 *
+	 * @param string $mode off|excl|incl.
+	 */
+	public function test_totals_are_the_same_with_and_without_a_job_site( string $mode ): void {
+		$this->lab_up();
+		$this->tax_mode( $mode );
+		$smith    = $this->site( $this->alice, 'Smith residence' );
+		$cart     = array( $this->lab['simple'], $this->lab['variation'] );
+		$without  = $this->place_block( 0, $cart, array( 'other_billing' ) );
+		$with     = $this->place_block( $smith, $cart, array( 'other_billing' ) );
+		$expected = $this->money( $without );
+		$this->assertGreaterThan( 0, (float) $expected['total'] );
+		$this->assertCount( 2, $expected['lines'] );
+		$this->assertGreaterThan( 0, (float) $expected['shipping'], 'The cart pays for shipping, so the comparison covers it.' );
+		$this->assertSame( 'off' === $mode, 0.0 === (float) $expected['tax'] );
+		$this->assertSame( (string) wp_json_encode( $expected ), (string) wp_json_encode( $this->money( $with ) ) );
 	}
 }

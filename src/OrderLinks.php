@@ -90,12 +90,13 @@ final class OrderLinks {
 	 * @param int $customer_id Customer id.
 	 * @param int $site_id     Job site id.
 	 * @param int $page        1-based page.
-	 * @return array{ids: int[], total: int}
+	 * @return array{ids: int[], total: int, any: int} Total is the listed orders; any counts every link row of the job site.
 	 */
 	public static function order_ids_for_site( int $customer_id, int $site_id, int $page ): array {
 		$empty = array(
 			'ids'   => array(),
 			'total' => 0,
+			'any'   => 0,
 		);
 		if ( $customer_id < 1 || $site_id < 1 || ! Lifecycle::ready() ) {
 			return $empty;
@@ -105,10 +106,11 @@ final class OrderLinks {
 		$listed = self::in_list( self::UNLISTED );
 		$offset = ( max( 1, $page ) - 1 ) * self::PER_PAGE;
 		$ids    = $wpdb->get_col( $wpdb->prepare( "SELECT order_id FROM `{$links}` WHERE customer_id = %d AND site_id = %d AND status NOT IN ({$listed}) ORDER BY created_gmt DESC, order_id DESC LIMIT %d OFFSET %d", $customer_id, $site_id, self::PER_PAGE, $offset ) ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name, constant statuses.
-		$total  = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$links}` WHERE customer_id = %d AND site_id = %d AND status NOT IN ({$listed})", $customer_id, $site_id ) ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name, constant statuses.
+		$counts = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS any_links, SUM(status NOT IN ({$listed})) AS listed FROM `{$links}` WHERE customer_id = %d AND site_id = %d", $customer_id, $site_id ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name, constant statuses.
 		return array(
 			'ids'   => array_map( 'intval', (array) $ids ),
-			'total' => $total,
+			'total' => (int) ( $counts['listed'] ?? 0 ),
+			'any'   => (int) ( $counts['any_links'] ?? 0 ),
 		);
 	}
 

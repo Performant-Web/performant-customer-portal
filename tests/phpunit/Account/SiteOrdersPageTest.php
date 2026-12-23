@@ -17,11 +17,12 @@ require_once __DIR__ . '/PortalPageTestCase.php';
  */
 class SiteOrdersPageTest extends PortalPageTestCase {
 
-	private function page_html( $id, $view = 'site' ) {
+	private function page_html( $id, $view = 'site', $orders_page = 1 ) {
 		Endpoint::set_route(
 			array(
-				'view' => $view,
-				'site' => SiteRepository::find_for_customer( $id, $this->alice ),
+				'view'        => $view,
+				'site'        => SiteRepository::find_for_customer( $id, $this->alice ),
+				'orders_page' => $orders_page,
 			)
 		);
 		return $this->capture( array( Endpoint::class, 'content' ) );
@@ -68,5 +69,95 @@ class SiteOrdersPageTest extends PortalPageTestCase {
 	public function test_edit_route_of_active_job_site_draws_the_form() {
 		$html = $this->page_html( $this->smith(), 'edit' );
 		$this->assertStringContainsString( 'name="perfportal_action" value="save"', $html );
+	}
+
+	private function order_rows( $html ) {
+		return substr_count( $html, 'class="woocommerce-orders-table__row order"' );
+	}
+
+	private function order( $customer, $status, $created ) {
+		$order = new \WC_Order();
+		$order->set_customer_id( $customer );
+		$order->set_status( $status );
+		$order->set_total( '12.50' );
+		$order->set_date_created( $created );
+		$order->save();
+		return $order;
+	}
+
+	private function linked( $site, $customer, $status, $created ) {
+		$order = $this->order( $customer, $status, $created );
+		$this->link( $order->get_id(), $site, $status, gmdate( 'Y-m-d H:i:s', strtotime( $created ) ) );
+		return $order;
+	}
+
+	public function test_lists_orders_newest_first_without_trashed() {
+		$site    = $this->smith();
+		$first   = $this->linked( $site, $this->alice, 'processing', '2026-01-01 10:00:00' );
+		$second  = $this->linked( $site, $this->alice, 'completed', '2026-02-01 10:00:00' );
+		$trashed = $this->linked( $site, $this->alice, 'trash', '2026-03-01 10:00:00' );
+		$html    = $this->page_html( $site );
+		$this->assertSame( 2, $this->order_rows( $html ) );
+		$this->assertLessThan( strpos( $html, '#' . $first->get_id() . '<' ), strpos( $html, '#' . $second->get_id() . '<' ) );
+		$this->assertStringNotContainsString( '#' . $trashed->get_id() . '<', $html );
+		$this->assertStringContainsString( 'Processing', $html );
+		$this->assertStringContainsString( 'Completed', $html );
+		$this->assertStringContainsString( '12.50', $html );
+		$this->assertStringContainsString( esc_url( $second->get_view_order_url() ), $html );
+		$this->assertStringContainsString( 'woocommerce-MyAccount-orders', $html );
+		$this->assertStringNotContainsString( 'value="remove"', $html );
+	}
+
+	public function test_pages_of_twenty() {
+		$site = $this->smith();
+		for ( $i = 1; $i <= 45; $i++ ) {
+			$this->linked( $site, $this->alice, 'completed', gmdate( 'Y-m-d H:i:s', 1700000000 + $i * 60 ) );
+		}
+		$this->assertSame( 20, $this->order_rows( $this->page_html( $site, 'site', 1 ) ) );
+		$this->assertSame( 20, $this->order_rows( $this->page_html( $site, 'site', 2 ) ) );
+		$last = $this->page_html( $site, 'site', 3 );
+		$this->assertSame( 5, $this->order_rows( $last ) );
+		$this->assertStringContainsString( 'orders-page=2', $last );
+		$past = $this->page_html( $site, 'site', 4 );
+		$this->assertSame( 0, $this->order_rows( $past ) );
+		$this->assertStringContainsString( 'No orders for this job site yet.', $past );
+	}
+
+	public function test_another_customers_order_is_left_out() {
+		$site = $this->smith();
+		$bob  = self::factory()->user->create();
+		$this->linked( $site, $bob, 'completed', '2026-01-01 10:00:00' );
+		$html = $this->page_html( $site );
+		$this->assertSame( 0, $this->order_rows( $html ) );
+		$this->assertStringContainsString( 'Choose it at checkout on your next order.', $html );
+	}
+
+	public function test_empty_shows_remove_and_archived_still_lists() {
+		$site = $this->smith();
+		$html = $this->page_html( $site );
+		$this->assertStringContainsString( 'No orders for this job site yet. Choose it at checkout on your next order.', $html );
+		$this->assertStringContainsString( 'value="remove"', $html );
+
+		$this->linked( $site, $this->alice, 'completed', '2026-01-01 10:00:00' );
+		SiteRepository::set_status( $site, $this->alice, 'archived' );
+		$this->assertSame( 1, $this->order_rows( $this->page_html( $site ) ) );
+	}
+
+	public function test_queries_of_ours_for_a_page_of_twenty() {
+		$site = $this->smith();
+		for ( $i = 1; $i <= 20; $i++ ) {
+			$this->linked( $site, $this->alice, 'completed', gmdate( 'Y-m-d H:i:s', 1700000000 + $i * 60 ) );
+		}
+		$n      = 0;
+		$filter = function ( $sql ) use ( &$n ) {
+			if ( false !== strpos( $sql, \Performant\CustomerPortal\Lifecycle::links_table() ) || false !== strpos( $sql, \Performant\CustomerPortal\Lifecycle::sites_table() ) ) {
+				++$n;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $filter );
+		$this->page_html( $site );
+		remove_filter( 'query', $filter );
+		$this->assertLessThanOrEqual( 3, $n, 'the job site, the page of ids and one count' );
 	}
 }

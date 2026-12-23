@@ -202,9 +202,10 @@ final class Endpoint {
 				);
 			}
 			return array(
-				'view'   => empty( $m[2] ) ? 'site' : 'edit',
-				'site'   => $site,
-				'status' => 200,
+				'view'        => empty( $m[2] ) ? 'site' : 'edit',
+				'site'        => $site,
+				'orders_page' => max( 1, (int) ( $get['orders-page'] ?? 1 ) ),
+				'status'      => 200,
 			);
 		}
 		return array(

@@ -1,5 +1,6 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { submitLoginForm } from './utils/login';
+import { testsCli } from './utils/debug-log';
 
 const PLUGIN = 'performant-customer-portal-for-woocommerce/performant-customer-portal-for-woocommerce';
 
@@ -20,6 +21,9 @@ async function findCustomerId( requestUtils: Rest ): Promise< number | undefined
 // The F6 main flow (SPEC §8): the status line, a setting saved, and the customer's menu showing it.
 test.describe( 'Customer Portal screen', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
+		// The org specs (tests/e2e/org/) call deleteAllPages(), which removes WooCommerce's My Account page, and they
+		// run before this spec: put the page back (WooCommerce's own installer, a no-op while it exists).
+		testsCli( "wp eval 'WC_Install::create_pages(); flush_rewrite_rules( false );'" );
 		const id = await findCustomerId( requestUtils );
 		const data = { password: CUSTOMER_PASSWORD, email: CUSTOMER_EMAIL, roles: [ 'customer' ] };
 		if ( id === undefined ) {
@@ -59,7 +63,8 @@ test.describe( 'Customer Portal screen', () => {
 		const context = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const customer = await context.newPage();
 		await submitLoginForm( customer, CUSTOMER, CUSTOMER_PASSWORD );
-		await customer.goto( '/my-account/' );
+		// The HTML is enough, as in the other specs: the page's own assets can be slow to finish loading.
+		await customer.goto( '/my-account/', { waitUntil: 'domcontentloaded' } );
 		await expect( customer.locator( '.woocommerce-MyAccount-navigation' ).getByText( 'Projects' ) ).toBeVisible();
 		await context.close();
 	} );

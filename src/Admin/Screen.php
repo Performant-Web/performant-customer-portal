@@ -157,8 +157,9 @@ final class Screen {
 		$running = RepairJob::status()['running'];
 		echo '<div class="wrap"><h1>' . esc_html__( 'Customer Portal', 'performant-customer-portal-for-woocommerce' ) . '</h1>';
 		ScreenView::flash( self::refused_slug() );
-		ScreenView::status( Status::line() );
-		ScreenView::form( Settings::get(), Settings::keep_data(), ! $running );
+		$line = Status::line();
+		ScreenView::status( $line );
+		ScreenView::form( Settings::get(), Settings::keep_data(), ! $running, $line );
 		echo '</div>';
 	}
 

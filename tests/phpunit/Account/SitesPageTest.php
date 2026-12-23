@@ -154,6 +154,30 @@ class SitesPageTest extends PortalPageTestCase {
 		$this->assertStringContainsString( esc_url( Endpoint::url( $id . '/' ) ), $html );
 	}
 
+	public function test_edit_form_asks_for_a_country_the_store_no_longer_ships_to() {
+		update_option( 'woocommerce_allowed_countries', 'specific' );
+		update_option( 'woocommerce_specific_allowed_countries', array( 'CA' ) );
+		$id   = SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'    => 'Miami yard',
+				'country' => 'US',
+			)
+		);
+		$html = $this->capture(
+			function () use ( $id ) {
+				SitesPage::render_form(
+					array(
+						'view' => 'edit',
+						'site' => SiteRepository::find_for_customer( $id, $this->alice ),
+					)
+				);
+			}
+		);
+		$this->assertDoesNotMatchRegularExpression( '#<option value="[^"]+"[^>]*selected#', $html );
+		$this->assertStringContainsString( 'value="Miami yard"', $html );
+	}
+
 	public function test_form_error_is_a_notice() {
 		$html = $this->capture(
 			function () {

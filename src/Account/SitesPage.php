@@ -87,8 +87,12 @@ final class SitesPage {
 		}
 		if ( null === $values ) {
 			$values = $site ? array_map( 'strval', array_intersect_key( $site, array_flip( SiteRepository::FIELDS ) ) ) : array();
+			// A country the store no longer ships to is asked for again, not preselected (SPEC §12).
+			if ( $site && ! self::ships_to( (string) ( $values['country'] ?? '' ) ) ) {
+				$values['country'] = '';
+			}
 		}
-		if ( empty( $values['country'] ) ) {
+		if ( empty( $values['country'] ) && ! $site ) {
 			$values['country'] = self::default_country();
 		}
 		foreach ( array( 'wc-country-select', 'wc-address-i18n' ) as $handle ) {
@@ -99,7 +103,7 @@ final class SitesPage {
 		self::template(
 			'job-site-form.php',
 			array(
-				'fields'     => SiteValidator::fields( $values['country'] ),
+				'fields'     => self::fields_for( $values['country'] ),
 				'values'     => $values,
 				'errors'     => $errors,
 				'site_id'    => $site_id,
@@ -108,6 +112,32 @@ final class SitesPage {
 				'nonce'      => wp_create_nonce( self::NONCE ),
 			)
 		);
+	}
+
+	/**
+	 * The form's fields. With no country chosen, the country is a select with a prompt: WooCommerce's own
+	 * country select has no prompt when the store ships to one country, and would show that country as chosen.
+	 *
+	 * @param string $country Two-letter country code, or empty.
+	 * @return array<string,array<string,mixed>>
+	 */
+	private static function fields_for( string $country ): array {
+		$fields = SiteValidator::fields( $country );
+		if ( '' === $country && isset( $fields['country'] ) ) {
+			$fields['country']['type']    = 'select';
+			$fields['country']['class']   = array( 'country_to_state' );
+			$fields['country']['options'] = array( '' => __( 'Select a country / region…', 'performant-customer-portal-for-woocommerce' ) ) + WC()->countries->get_shipping_countries();
+		}
+		return $fields;
+	}
+
+	/**
+	 * Whether the store ships to a country.
+	 *
+	 * @param string $country Two-letter country code.
+	 */
+	private static function ships_to( string $country ): bool {
+		return '' !== $country && isset( WC()->countries->get_shipping_countries()[ $country ] );
 	}
 
 	/**

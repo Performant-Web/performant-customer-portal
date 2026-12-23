@@ -8,6 +8,7 @@
 namespace Performant\CustomerPortal\Tests\Admin;
 
 use Performant\CustomerPortal\Admin\Screen;
+use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
 use Performant\CustomerPortal\Tests\Account\PortalPageTestCase;
@@ -124,5 +125,42 @@ class ScreenTest extends PortalPageTestCase {
 		$this->assertSame( 'projects', Settings::slug() );
 		$this->assertTrue( Settings::keep_data() );
 		$this->assertTrue( (bool) Lifecycle::state()['flush_rewrite'] );
+	}
+
+	public function test_running_repair_shows_cancel_not_the_section_within_budget() {
+		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		get_userdata( $manager )->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager );
+		RepairJob::start();
+		global $wpdb;
+		$mine  = 0;
+		$count = static function ( $query ) use ( &$mine ) {
+			if ( false !== strpos( $query, Lifecycle::links_table() ) || false !== strpos( $query, Lifecycle::sites_table() ) ) {
+				++$mine;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		remove_filter( 'query', $count );
+		RepairJob::cancel();
+		$this->assertStringContainsString( 'Checking order links: 0 of 0.', $html );
+		$this->assertStringContainsString( 'value="perfportal_repair_cancel"', $html );
+		$this->assertStringNotContainsString( 'Order links</h2>', $html );
+		$this->assertStringNotContainsString( 'value="Repair order links"', $html );
+		$this->assertLessThanOrEqual( 6, $mine );
+	}
+
+	public function test_idle_screen_offers_the_section() {
+		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		get_userdata( $manager )->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'Order links</h2>', $html );
+		$this->assertStringContainsString( '200 links at a time', $html );
 	}
 }

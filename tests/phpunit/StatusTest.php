@@ -7,6 +7,8 @@
 
 namespace Performant\CustomerPortal\Tests;
 
+use Performant\CustomerPortal\Core\Jobs;
+use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\SiteRepository;
 use Performant\CustomerPortal\Status;
@@ -103,5 +105,38 @@ class StatusTest extends PortalPageTestCase {
 		$line = Status::line();
 		$this->assertSame( 'green', $line['colour'] );
 		$this->assertSame( '3 job sites saved by 2 customers. 2 orders are filed under a job site.', $line['text'] );
+	}
+
+	public function test_amber_repair_running_with_cancel() {
+		RepairJob::start();
+		$line = Status::line();
+		$this->assertSame( 'amber', $line['colour'] );
+		$this->assertSame( 'Checking order links: 0 of 0.', $line['text'] );
+		$this->assertSame( 'perfportal_repair_cancel', $line['button'] );
+	}
+
+	public function test_amber_not_fully_checked_with_repair_button() {
+		Lifecycle::set_state( 'repair', array( 'result' => 'cancelled' ) );
+		$line = Status::line();
+		$this->assertSame( 'amber', $line['colour'] );
+		$this->assertSame( 'Order links were not fully checked: Cancelled.', $line['text'] );
+		$this->assertSame( 'perfportal_repair', $line['button'] );
+		Lifecycle::set_state( 'repair', array( 'result' => 'boom' ) );
+		$this->assertSame( 'Order links were not fully checked: boom.', Status::line()['text'] );
+		Lifecycle::set_state( 'repair', array( 'result' => 'done' ) );
+		$this->assertSame( 'grey', Status::line()['colour'] );
+	}
+
+	public function test_running_beats_failed_beats_cap_and_green_but_loses_to_red() {
+		$this->smith();
+		add_filter( 'perfportal_max_sites', static fn() => 1 );
+		$this->assertStringContainsString( 'reached 1', Status::line()['text'] );
+		Lifecycle::set_state( 'repair', array( 'result' => 'cancelled' ) );
+		$this->assertStringStartsWith( 'Order links were not fully checked', Status::line()['text'] );
+		RepairJob::start();
+		$this->assertStringStartsWith( 'Checking order links', Status::line()['text'] );
+		update_option( 'woocommerce_myaccount_page_id', 0 );
+		$this->assertSame( 'red', Status::line()['colour'] );
+		Jobs::cancel( RepairJob::NAME );
 	}
 }

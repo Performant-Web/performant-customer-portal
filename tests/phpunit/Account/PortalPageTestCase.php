@@ -26,6 +26,7 @@ abstract class PortalPageTestCase extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		\Performant\CustomerPortal\Core\Jobs::remove_all();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		global $wpdb;
@@ -40,6 +41,7 @@ abstract class PortalPageTestCase extends WP_UnitTestCase {
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
 		delete_option( Lifecycle::OPT_VERSION );
 		delete_option( Lifecycle::OPT_STATE );
+		\Performant\CustomerPortal\Core\Jobs::remove_all();
 		Endpoint::set_route( null );
 		parent::tear_down();
 	}

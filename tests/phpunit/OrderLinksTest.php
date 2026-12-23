@@ -45,6 +45,8 @@ class OrderLinksTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
 		Lifecycle::install();
+		// The test database has no HPOS tables unless something creates them.
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
 	}
 
 	public function tear_down() {

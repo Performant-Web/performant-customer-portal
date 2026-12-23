@@ -62,6 +62,23 @@ final class OrderLinks {
 	}
 
 	/**
+	 * Remove the link of an order when it names a customer other than this one (SPEC F4).
+	 *
+	 * @param int $order_id    Order id.
+	 * @param int $customer_id The order's customer now (0 for a guest order).
+	 * @return bool True when a link was removed.
+	 */
+	public static function unlink_if_not_customer( int $order_id, int $customer_id ): bool {
+		if ( ! Lifecycle::ready() ) {
+			return false;
+		}
+		global $wpdb;
+		$links = Lifecycle::links_table();
+		$wpdb->query( $wpdb->prepare( "DELETE FROM `{$links}` WHERE order_id = %d AND customer_id <> %d", $order_id, $customer_id ) ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		return 1 === $wpdb->rows_affected;
+	}
+
+	/**
 	 * The job site of an order, only when the link, the job site and the order name the same customer.
 	 *
 	 * @param \WC_Order $order The order.

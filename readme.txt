@@ -25,6 +25,7 @@ After an order for a job site, WooCommerce may save that job site's address as t
 
 = 0.1.0 =
 * In development.
+* An order that moves to another customer, or becomes a guest order, loses its job site, with a private order note.
 * Privacy: personal data export and erasure for job sites and their order links, and suggested privacy-policy text.
 * Privacy: a deleted user's job sites and order links are removed, on one site, or on every site when the user is deleted from a network.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.

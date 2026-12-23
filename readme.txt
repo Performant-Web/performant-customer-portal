@@ -18,3 +18,4 @@ Performant Customer Portal for WooCommerce is in development and not yet release
 = 0.1.0 =
 * In development.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.
+* My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.

@@ -205,6 +205,15 @@ final class Endpoint {
 	}
 
 	/**
+	 * Use a route without resolving a request (tests, and SiteForms when it re-shows a form).
+	 *
+	 * @param array<string,mixed>|null $route The route.
+	 */
+	public static function set_route( ?array $route ): void {
+		self::$route = $route;
+	}
+
+	/**
 	 * The route of this request, for the page that draws it.
 	 *
 	 * @return array<string,mixed>|null
@@ -214,10 +223,24 @@ final class Endpoint {
 	}
 
 	/**
-	 * Print the texts this class owns; SitesPage draws the other views.
+	 * Print the texts this class owns and hand the other views to SitesPage and SiteOrdersPage.
 	 */
 	public static function content(): void {
-		$view = self::$route['view'] ?? '';
+		$route = self::$route ?? array();
+		$view  = $route['view'] ?? '';
+		if ( in_array( $view, array( 'list', 'archived' ), true ) ) {
+			SitesPage::render_list( $route );
+			return;
+		}
+		if ( 'new' === $view || ( 'edit' === $view && 'active' === ( $route['site']['status'] ?? '' ) ) ) {
+			SitesPage::render_form( $route );
+			return;
+		}
+		if ( 'site' === $view || 'edit' === $view ) {
+			$notice = 'edit' === $view ? __( 'Restore it to edit it.', 'performant-customer-portal-for-woocommerce' ) : '';
+			SiteOrdersPage::render( $route, $notice );
+			return;
+		}
 		$back = '<a href="' . esc_url( self::url() ) . '" class="button wc-forward">' . esc_html__( 'Back to job sites', 'performant-customer-portal-for-woocommerce' ) . '</a> ';
 		if ( 'not-found' === $view ) {
 			wc_print_notice( $back . esc_html__( 'Page not found.', 'performant-customer-portal-for-woocommerce' ), 'error' );

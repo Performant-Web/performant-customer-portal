@@ -35,6 +35,7 @@ final class Plugin {
 		Checkout\SiteChoice::register();
 		Checkout\ClassicField::register();
 		OrderLinkUpkeep::register();
+		Privacy::register();
 
 		if ( ! is_admin() ) {
 			Account\OrderDisplay::register();

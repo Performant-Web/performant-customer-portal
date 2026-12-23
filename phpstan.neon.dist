@@ -10,3 +10,7 @@ parameters:
 		- src
 	bootstrapFiles:
 		- tests/phpstan-bootstrap.php
+	ignoreErrors:
+		# WooCommerce is a runtime requirement with no stubs here (no new dependency); its functions are checked by PHPUnit.
+		- '#^Function (WC|wc_[a-z_]+) not found\.$#'
+		- '#^Call to static method [a-z_]+\(\) on an unknown class WC_Validation\.$#'

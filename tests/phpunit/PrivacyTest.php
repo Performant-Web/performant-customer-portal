@@ -155,6 +155,77 @@ class PrivacyTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $wpdb->num_queries );
 	}
 
+	public function test_single_site_deleting_a_user_removes_their_rows(): void {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Single site only.' );
+		}
+		$alice = self::factory()->user->create( array( 'user_email' => 'alice@example.com' ) );
+		$bob   = self::factory()->user->create( array( 'user_email' => 'bob@example.com' ) );
+		$this->link( 1, $this->site( $alice ), $alice );
+		$this->link( 2, $this->site( $bob ), $bob );
+
+		wp_delete_user( $alice );
+
+		$this->assertSame( 0, $this->rows( Lifecycle::sites_table(), $alice ) );
+		$this->assertSame( 0, $this->rows( Lifecycle::links_table(), $alice ) );
+		$this->assertSame( 1, $this->rows( Lifecycle::sites_table(), $bob ) );
+		$this->assertSame( 1, $this->rows( Lifecycle::links_table(), $bob ) );
+	}
+
+	public function test_multisite_a_user_removed_from_one_site_keeps_their_rows(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$alice = self::factory()->user->create( array( 'user_email' => 'alice@example.com' ) );
+		$here  = get_current_blog_id();
+		$other = self::factory()->blog->create();
+		add_user_to_blog( $here, $alice, 'subscriber' );
+		add_user_to_blog( $other, $alice, 'subscriber' );
+		$this->link( 1, $this->site( $alice, 'A' ), $alice );
+
+		remove_user_from_blog( $alice, $here );
+		Privacy::on_deleted_user( $alice ); // The user still exists on the network, so nothing is deleted.
+
+		$this->assertSame( 1, $this->rows( Lifecycle::sites_table(), $alice ) );
+		$this->assertSame( 1, $this->rows( Lifecycle::links_table(), $alice ) );
+	}
+
+	public function test_multisite_deleting_a_user_from_the_network_removes_their_rows_on_every_site(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		global $wpdb;
+		$alice = self::factory()->user->create( array( 'user_email' => 'alice@example.com' ) );
+		$bob   = self::factory()->user->create( array( 'user_email' => 'bob@example.com' ) );
+		$here  = get_current_blog_id();
+		$other = self::factory()->blog->create();
+		$this->link( 1, $this->site( $alice, 'A' ), $alice );
+		$this->link( 9, $this->site( $bob, 'Bob' ), $bob );
+		switch_to_blog( $other );
+		$site_b = $this->site( $alice, 'B' );
+		$this->link( 2, $site_b, $alice );
+		$this->site( $bob, 'Bob B' );
+		restore_current_blog();
+		// A network site without our tables is skipped without error.
+		$bare = self::factory()->blog->create();
+		switch_to_blog( $bare );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		delete_option( Lifecycle::OPT_VERSION );
+		restore_current_blog();
+
+		wpmu_delete_user( $alice );
+
+		switch_to_blog( $here );
+		$this->assertSame( 0, $this->rows( Lifecycle::sites_table(), $alice ) );
+		$this->assertSame( 1, $this->rows( Lifecycle::sites_table(), $bob ) );
+		restore_current_blog();
+		switch_to_blog( $other );
+		$this->assertSame( 0, $this->rows( Lifecycle::sites_table(), $alice ) );
+		$this->assertSame( 0, $this->rows( Lifecycle::links_table(), $alice ) );
+		$this->assertSame( 1, $this->rows( Lifecycle::sites_table(), $bob ) );
+		restore_current_blog();
+	}
+
 	public function test_registered_under_the_key_and_policy_on_admin_init(): void {
 		$exporters = apply_filters( 'wp_privacy_personal_data_exporters', array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
 		$erasers   = apply_filters( 'wp_privacy_personal_data_erasers', array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals

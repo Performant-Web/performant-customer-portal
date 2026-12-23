@@ -22,6 +22,52 @@ final class Privacy {
 		add_filter( 'wp_privacy_personal_data_exporters', array( self::class, 'add_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( self::class, 'add_eraser' ) );
 		add_action( 'admin_init', array( self::class, 'add_policy_text' ) );
+		add_action( 'deleted_user', array( self::class, 'on_deleted_user' ) );
+		add_action( 'wpmu_delete_user', array( self::class, 'on_network_delete_user' ) );
+	}
+
+	/**
+	 * A user was deleted. On a network the user may only have left this site, so their rows stay
+	 * until the user is gone from the network.
+	 *
+	 * @param int $id User id.
+	 */
+	public static function on_deleted_user( $id ): void {
+		if ( is_multisite() && false !== get_userdata( (int) $id ) ) {
+			return;
+		}
+		self::delete_rows( (int) $id );
+	}
+
+	/**
+	 * A user is being deleted from the whole network: remove their rows on every site.
+	 *
+	 * @param int $id User id.
+	 */
+	public static function on_network_delete_user( $id ): void {
+		$id = (int) $id;
+		Lifecycle::each_site(
+			static function () use ( $id ): void {
+				self::delete_rows( $id );
+			}
+		);
+	}
+
+	/**
+	 * Delete one user's link rows, then their job sites, on the current site. A site without our
+	 * tables is skipped; a failed query is left alone so the user's deletion goes on.
+	 *
+	 * @param int $id User id.
+	 */
+	private static function delete_rows( int $id ): void {
+		global $wpdb;
+		if ( ! Lifecycle::ready() ) {
+			return;
+		}
+		$suppressed = $wpdb->suppress_errors( true );
+		$wpdb->delete( Lifecycle::links_table(), array( 'customer_id' => $id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->delete( Lifecycle::sites_table(), array( 'customer_id' => $id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->suppress_errors( $suppressed );
 	}
 
 	/**
@@ -72,8 +118,8 @@ final class Privacy {
 		}
 		$page  = max( 1, (int) $page );
 		$id    = (int) $user->ID;
-		$sites = Lifecycle::sites_table();
-		$links = Lifecycle::links_table();
+		$sites = esc_sql( Lifecycle::sites_table() );
+		$links = esc_sql( Lifecycle::links_table() );
 
 		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$sites} WHERE customer_id = %d", $id ) ); // phpcs:ignore WordPress.DB
 		$pages = (int) ceil( $count / self::PER_PAGE );
@@ -115,15 +161,17 @@ final class Privacy {
 			return $result;
 		}
 		$id      = (int) $user->ID;
-		$deleted = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . Lifecycle::links_table() . ' WHERE customer_id = %d LIMIT %d', $id, self::PER_PAGE ) ); // phpcs:ignore WordPress.DB
+		$links   = esc_sql( Lifecycle::links_table() );
+		$sites   = esc_sql( Lifecycle::sites_table() );
+		$deleted = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$links} WHERE customer_id = %d LIMIT %d", $id, self::PER_PAGE ) ); // phpcs:ignore WordPress.DB
 		if ( self::PER_PAGE <= $deleted ) {
 			$result['items_removed'] = true;
 			$result['done']          = false;
 			return $result;
 		}
-		$sites                   = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . Lifecycle::sites_table() . ' WHERE customer_id = %d LIMIT %d', $id, self::PER_PAGE ) ); // phpcs:ignore WordPress.DB
-		$result['items_removed'] = 0 < $deleted + $sites;
-		$result['done']          = $sites < self::PER_PAGE;
+		$removed                 = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$sites} WHERE customer_id = %d LIMIT %d", $id, self::PER_PAGE ) ); // phpcs:ignore WordPress.DB
+		$result['items_removed'] = 0 < $deleted + $removed;
+		$result['done']          = $removed < self::PER_PAGE;
 		return $result;
 	}
 

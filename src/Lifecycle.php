@@ -12,13 +12,13 @@ namespace Performant\CustomerPortal;
  */
 final class Lifecycle {
 
-	const DB_VERSION     = 1;
-	const OPT_VERSION    = 'perfportal_db_version';
-	const OPT_STATE      = 'perfportal_state';
-	const OPT_KEEP       = 'perfportal_keep_data';
-	const OPT_SETTINGS   = 'perfportal_settings';
-	const DEFAULT_SLUG   = 'job-sites';
-	const UNINSTALL_PAGE = 100;
+	const DB_VERSION   = 1;
+	const OPT_VERSION  = 'perfportal_db_version';
+	const OPT_STATE    = 'perfportal_state';
+	const OPT_KEEP     = 'perfportal_keep_data';
+	const OPT_SETTINGS = 'perfportal_settings';
+	const DEFAULT_SLUG = 'job-sites';
+	const SITE_PAGE    = 100;
 
 	/**
 	 * Hook the multisite and admin requests. Activation and deactivation hooks live in the bootstrap file.
@@ -226,31 +226,40 @@ CREATE TABLE {$links} (
 	}
 
 	/**
-	 * Uninstall the plugin: this site, or every site of a network, 100 at a time.
+	 * Uninstall the plugin: this site, or every site of a network.
 	 */
 	public static function uninstall(): void {
 		if ( ! is_multisite() ) {
 			self::uninstall_site();
 			return;
 		}
+		self::each_site( array( self::class, 'uninstall_site' ) );
+	}
+
+	/**
+	 * Run a callback on every site of the network, switched to each one, a page of sites at a time.
+	 *
+	 * @param callable $callback Called with no arguments, on the site it is switched to.
+	 */
+	public static function each_site( callable $callback ): void {
 		$offset = 0;
 		$count  = 0;
 		do {
 			$ids = get_sites(
 				array(
 					'fields' => 'ids',
-					'number' => self::UNINSTALL_PAGE,
+					'number' => self::SITE_PAGE,
 					'offset' => $offset,
 				)
 			);
 			foreach ( $ids as $id ) {
 				switch_to_blog( (int) $id );
-				self::uninstall_site();
+				$callback();
 				restore_current_blog();
 			}
 			$count   = count( $ids );
-			$offset += self::UNINSTALL_PAGE;
-		} while ( self::UNINSTALL_PAGE === $count );
+			$offset += self::SITE_PAGE;
+		} while ( self::SITE_PAGE === $count );
 	}
 
 	/**

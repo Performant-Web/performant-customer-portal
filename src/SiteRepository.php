@@ -128,6 +128,28 @@ final class SiteRepository {
 	}
 
 	/**
+	 * Owners of job sites: id => customer id, in one query. For admin and background work only (the link
+	 * repair): it must never back a front-end view, as it is not scoped to a customer.
+	 *
+	 * @param int[] $ids Job site ids (one batch).
+	 * @return array<int,int>
+	 */
+	public static function owners( array $ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+		if ( ! $ids || ! Lifecycle::ready() ) {
+			return array();
+		}
+		global $wpdb;
+		$table = Lifecycle::sites_table();
+		$list  = implode( ',', $ids ); // Integers only.
+		$out   = array();
+		foreach ( (array) $wpdb->get_results( "SELECT id, customer_id FROM `{$table}` WHERE id IN ({$list})", ARRAY_A ) as $row ) { // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name, integer ids.
+			$out[ (int) $row['id'] ] = (int) $row['customer_id'];
+		}
+		return $out;
+	}
+
+	/**
 	 * Every job site on this site of the network (for the 100,000 cap).
 	 */
 	public static function store_count(): int {

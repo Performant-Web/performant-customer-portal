@@ -335,12 +335,12 @@ The customer's job sites reach the page only inside a portal page: printed in th
 | --- | --- | --- | --- |
 | Job sites | table `{prefix}perfportal_sites` | empty | yes, unless "Keep data" |
 | Links between orders and job sites | table `{prefix}perfportal_order_sites` | empty | yes, unless "Keep data" |
-| Link repair progress and last result | CORE C5 job state | none | yes |
+| Link repair progress and last result | CORE C5 job state: option `perfportal_jobs` (autoload off) | none | yes, always |
 | Settings: `label`, `slug`, `checkout`, `emails` | option `perfportal_settings` (autoload on; one array, under 300 bytes) | "Job sites", `job-sites`, on, off | yes, unless "Keep data" |
 | Schema version | option `perfportal_db_version` (autoload on; CORE C12) | set on activation | yes, unless "Keep data" (the kept tables need it for migrations) |
 | Run state: the last table error, a pending rewrite flush, the last repair's result | option `perfportal_state` (autoload off) | empty | yes |
 | Keep data on uninstall | option `perfportal_keep_data` (autoload off) | off | yes, unless "Keep data" |
-| Event log: table creation results, settings changes; no customer details | CORE C6, 30 days, cap 1,000 rows | empty | yes, unless "Keep data" |
+| Event log: table creation results, settings changes, link repairs; no customer details | CORE C6: option `perfportal_events` (autoload off), 30 days, cap 1,000 rows | empty | yes, unless "Keep data" |
 
 Table `{prefix}perfportal_sites`: `id` BIGINT UNSIGNED auto-increment primary key; `customer_id` BIGINT UNSIGNED not null; `status` VARCHAR(10) (`active`, `archived`); `name` VARCHAR(100); `reference` VARCHAR(50) default ''; `company` VARCHAR(100) default ''; `address_1` VARCHAR(200); `address_2` VARCHAR(200) default ''; `city` VARCHAR(100); `state` VARCHAR(100) default ''; `postcode` VARCHAR(20) default ''; `country` CHAR(2); `created_gmt`, `updated_gmt` DATETIME. Index `customer_status_name` (`customer_id`, `status`, `name`). Caps: 200 per customer, any status (filter `perfportal_max_sites_per_customer`); 100,000 in all (filter `perfportal_max_sites`). At a cap, adding is refused as F1 says; nothing is dropped.
 

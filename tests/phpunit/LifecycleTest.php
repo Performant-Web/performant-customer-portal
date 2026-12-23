@@ -169,4 +169,16 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertNotFalse( get_option( Lifecycle::OPT_KEEP ) );
 		$this->assertFalse( get_option( Lifecycle::OPT_STATE ) );
 	}
+
+	public function test_uninstall_always_removes_the_jobs_and_the_events_unless_keep_data() {
+		foreach ( array( 0, 1 ) as $keep ) {
+			Lifecycle::install();
+			update_option( 'perfportal_jobs', array( 'repair' => array() ), false );
+			update_option( 'perfportal_events', array( array() ), false );
+			update_option( Lifecycle::OPT_KEEP, $keep );
+			Lifecycle::uninstall();
+			$this->assertFalse( get_option( 'perfportal_jobs' ), "keep={$keep}" );
+			$this->assertSame( $keep ? array( array() ) : false, get_option( 'perfportal_events' ), "keep={$keep}" );
+		}
+	}
 }

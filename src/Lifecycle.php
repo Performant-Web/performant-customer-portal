@@ -154,8 +154,21 @@ CREATE TABLE {$links} (
 	 * Activation: tables, and ask for one rewrite flush. Nothing is shown or requested (SPEC §14).
 	 */
 	public static function activate(): void {
-		self::install();
+		$error = self::install();
 		self::set_state( 'flush_rewrite', true );
+		if ( '' === $error && self::has_links() ) {
+			Jobs\RepairJob::register();
+			Jobs\RepairJob::start();
+		}
+	}
+
+	/**
+	 * Whether the links table has at least one row.
+	 */
+	private static function has_links(): bool {
+		global $wpdb;
+		$links = self::links_table();
+		return null !== $wpdb->get_var( "SELECT 1 FROM `{$links}` LIMIT 1" ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
 	}
 
 	/**
@@ -174,6 +187,8 @@ CREATE TABLE {$links} (
 	 * Deactivation: forget our endpoint and flush once. Tables and options stay (SPEC §14).
 	 */
 	public static function deactivate(): void {
+		Jobs\RepairJob::register();
+		Jobs\RepairJob::cancel();
 		$settings = get_option( self::OPT_SETTINGS, array() );
 		$slug     = is_array( $settings ) && ! empty( $settings['slug'] ) ? (string) $settings['slug'] : self::DEFAULT_SLUG;
 
@@ -215,12 +230,13 @@ CREATE TABLE {$links} (
 	 * Uninstall one site (the current one): everything, unless Keep data is on (SPEC §9, §14).
 	 */
 	public static function uninstall_site(): void {
+		Core\Jobs::remove_all();
 		if ( get_option( self::OPT_KEEP ) ) {
 			delete_option( self::OPT_STATE );
 			return;
 		}
 		self::drop_tables();
-		foreach ( array( self::OPT_VERSION, self::OPT_SETTINGS, self::OPT_STATE, self::OPT_KEEP ) as $option ) {
+		foreach ( array( self::OPT_VERSION, self::OPT_SETTINGS, self::OPT_STATE, self::OPT_KEEP, Core\Events::OPTION ) as $option ) {
 			delete_option( $option );
 		}
 	}

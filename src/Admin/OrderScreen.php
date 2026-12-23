@@ -15,7 +15,8 @@ use Performant\CustomerPortal\SiteRepository;
  */
 final class OrderScreen {
 
-	const NONCE = 'perfportal_order_site';
+	const NONCE  = 'perfportal_order_site';
+	const COLUMN = 'perfportal_job_site';
 
 	/**
 	 * WooCommerce's own order save is at 10 to 50 (its tracking at 51); ours runs after it, so the customer is the saved one.
@@ -28,6 +29,46 @@ final class OrderScreen {
 	public static function register(): void {
 		add_action( 'add_meta_boxes', array( self::class, 'add_box' ) );
 		add_action( 'woocommerce_process_shop_order_meta', array( self::class, 'save' ), self::SAVE_PRIORITY, 1 );
+		// Both storages' hooks: WooCommerce runs only the pair for the screen it is drawing.
+		add_filter( 'manage_woocommerce_page_wc-orders_columns', array( self::class, 'add_column' ) );
+		add_action( 'manage_woocommerce_page_wc-orders_custom_column', array( self::class, 'render_cell' ), 10, 2 );
+		add_filter( 'manage_edit-shop_order_columns', array( self::class, 'add_column' ) );
+		add_action( 'manage_shop_order_posts_custom_column', array( self::class, 'render_cell' ), 10, 2 );
+	}
+
+	/**
+	 * Put the Job site column right after WooCommerce's "Ship to" column, or last when that column is absent.
+	 *
+	 * @param array<string,string> $columns The list's columns, by id.
+	 * @return array<string,string>
+	 */
+	public static function add_column( $columns ): array {
+		$columns = (array) $columns;
+		$job     = array( self::COLUMN => __( 'Job site', 'performant-customer-portal-for-woocommerce' ) );
+		$at      = array_search( 'shipping_address', array_keys( $columns ), true );
+		if ( false === $at ) {
+			return $columns + $job;
+		}
+		return array_slice( $columns, 0, $at + 1, true ) + $job + array_slice( $columns, $at + 1, null, true );
+	}
+
+	/**
+	 * Print one order's job site name, or a dash.
+	 *
+	 * @param string                    $column The column id.
+	 * @param \WC_Order|int|string|null $item   The order (HPOS) or its post id (posts storage).
+	 */
+	public static function render_cell( $column, $item ): void {
+		if ( self::COLUMN !== $column ) {
+			return;
+		}
+		$order = $item instanceof \WC_Order ? $item : wc_get_order( (int) $item );
+		$site  = $order instanceof \WC_Order ? perfportal_get_order_site( $order->get_id() ) : null;
+		if ( null === $site ) {
+			echo '—';
+			return;
+		}
+		echo esc_html( (string) apply_filters( 'perfportal_site_label', (string) $site['name'], $site, 'orders' ) );
 	}
 
 	/**

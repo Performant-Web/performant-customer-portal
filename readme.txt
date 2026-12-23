@@ -35,6 +35,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 * The link repair checks every row when a batch stops early for time; a run no longer ends with rows unchecked.
 * A job site in a country the store no longer ships to is not offered at checkout, and its edit form asks for the country again; its orders still show.
 * An order that moves to another customer, or becomes a guest order, loses its job site, with a private order note.
+* The Orders list has a Job site column, on both the high-performance and the posts order storage: the order's job site, or a dash.
 * Order emails can show the job site, when "Show the job site in order emails" is on: one line in HTML and plain text, for the customer and the store.
 * Privacy: personal data export and erasure for job sites and their order links, and suggested privacy-policy text.
 * Privacy: a deleted user's job sites and order links are removed, on one site, or on every site when the user is deleted from a network.

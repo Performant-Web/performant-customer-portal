@@ -15,7 +15,7 @@ final class Status {
 	/**
 	 * The first matching line, in SPEC F6's order.
 	 *
-	 * @return array{colour:string,text:string,link?:array{url:string,label:string}}
+	 * @return array{colour:string,text:string,link?:array{url:string,label:string},button?:string}
 	 */
 	public static function line(): array {
 		if ( ! Lifecycle::ready() ) {
@@ -37,6 +37,10 @@ final class Status {
 		if ( Account\Endpoint::collides() ) {
 			return self::make( 'red', self::slug_used_text( Settings::slug() ) );
 		}
+		$repair = self::repair_line();
+		if ( null !== $repair ) {
+			return $repair;
+		}
 		$cap = SiteValidator::store_cap();
 		if ( SiteRepository::store_count() >= $cap ) {
 			return self::make(
@@ -47,6 +51,35 @@ final class Status {
 			);
 		}
 		return self::counts_line();
+	}
+
+	/**
+	 * Amber lines 4 and 5: a repair going, or the last one not finished.
+	 *
+	 * @return array{colour:string,text:string,button?:string}|null
+	 */
+	private static function repair_line(): ?array {
+		$status = Jobs\RepairJob::status();
+		if ( $status['running'] ) {
+			$line = self::make(
+				'amber',
+				/* translators: 1: links checked so far, 2: links in all. */
+				sprintf( __( 'Checking order links: %1$s of %2$s.', 'performant-customer-portal-for-woocommerce' ), number_format_i18n( $status['done'] ), number_format_i18n( $status['total'] ) )
+			);
+			$line['button'] = 'perfportal_repair_cancel';
+			return $line;
+		}
+		$result = (string) ( Jobs\RepairJob::last()['result'] ?? 'done' );
+		if ( 'done' === $result ) {
+			return null;
+		}
+		$line = self::make(
+			'amber',
+			/* translators: %s: the error, or Cancelled. */
+			sprintf( __( 'Order links were not fully checked: %s.', 'performant-customer-portal-for-woocommerce' ), 'cancelled' === $result ? __( 'Cancelled', 'performant-customer-portal-for-woocommerce' ) : $result )
+		);
+		$line['button'] = 'perfportal_repair';
+		return $line;
 	}
 
 	/**
@@ -62,7 +95,7 @@ final class Status {
 	/**
 	 * Green with the counts, or grey when there are none.
 	 *
-	 * @return array{colour:string,text:string,link?:array{url:string,label:string}}
+	 * @return array{colour:string,text:string,link?:array{url:string,label:string},button?:string}
 	 */
 	private static function counts_line(): array {
 		$counts = SiteRepository::store_counts();
@@ -98,7 +131,7 @@ final class Status {
 	 * @param string $text   The text.
 	 * @param string $url    Optional link address.
 	 * @param string $label  Optional link text.
-	 * @return array{colour:string,text:string,link?:array{url:string,label:string}}
+	 * @return array{colour:string,text:string,link?:array{url:string,label:string},button?:string}
 	 */
 	private static function make( string $colour, string $text, string $url = '', string $label = '' ): array {
 		$line = array(

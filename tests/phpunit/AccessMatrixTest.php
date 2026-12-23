@@ -10,6 +10,7 @@ namespace Performant\CustomerPortal\Tests;
 use Performant\CustomerPortal\Account\Endpoint;
 use Performant\CustomerPortal\Account\SiteForms;
 use Performant\CustomerPortal\Admin\Screen;
+use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
 use Performant\CustomerPortal\SiteRepository;
@@ -234,5 +235,66 @@ class AccessMatrixTest extends PortalPageTestCase {
 		Settings::forget_cache();
 		$this->assertSame( $before, get_option( 'perfportal_settings' ) );
 		$this->assertNotSame( 'hacked', Settings::slug() );
+	}
+
+	/**
+	 * Run an action, catching its redirect.
+	 *
+	 * @param callable $handler The handler.
+	 * @return string The redirect address, or the die message.
+	 */
+	private function run_action( callable $handler ): string {
+		$catch = static function ( $location ) {
+			throw new \RuntimeException( 'redirect:' . $location ); // phpcs:ignore WordPress.Security.EscapeOutput
+		};
+		add_filter( 'wp_redirect', $catch );
+		try {
+			$handler();
+			return '';
+		} catch ( WPDieException $e ) {
+			return 'die:' . $e->getCode();
+		} catch ( \RuntimeException $e ) {
+			return $e->getMessage();
+		} finally {
+			remove_filter( 'wp_redirect', $catch );
+		}
+	}
+
+	/**
+	 * Both repair actions with a wrong nonce: 403, nothing starts or stops. Sam with the nonce is let through.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_repair_actions( string $who ) {
+		$this->act_as( $who );
+		$handlers = array(
+			Screen::REPAIR => array( Screen::class, 'handle_repair' ),
+			Screen::CANCEL => array( Screen::class, 'handle_cancel' ),
+		);
+		foreach ( $handlers as $action => $handler ) {
+			$_POST = array( '_wpnonce' => 'wrong' );
+			$this->assertSame( 'die:403', $this->run_action( $handler ), $who . ' ' . $action );
+			$this->assertFalse( RepairJob::status()['running'] );
+		}
+		if ( 'sam' !== $who ) {
+			$_POST = array( '_wpnonce' => wp_create_nonce( Screen::REPAIR ) );
+			$this->assertSame( 'die:403', $this->run_action( $handlers[ Screen::REPAIR ] ) );
+			$this->assertFalse( RepairJob::status()['running'] );
+			unset( $_POST );
+			return;
+		}
+		$_POST = array( '_wpnonce' => wp_create_nonce( Screen::REPAIR ) );
+		$this->assertStringStartsWith( 'redirect:', $this->run_action( $handlers[ Screen::REPAIR ] ) );
+		$this->assertTrue( RepairJob::status()['running'] );
+		$again = $this->run_action( $handlers[ Screen::REPAIR ] );
+		$this->assertStringContainsString( 'perfportal_notice=repair_running', $again );
+		$_GET['perfportal_notice'] = 'repair_running';
+		$this->assertStringContainsString( 'A repair is already running.', $this->capture( array( Screen::class, 'render' ) ) );
+		unset( $_GET['perfportal_notice'] );
+		$_POST = array( '_wpnonce' => wp_create_nonce( Screen::CANCEL ) );
+		$this->assertStringStartsWith( 'redirect:', $this->run_action( $handlers[ Screen::CANCEL ] ) );
+		$this->assertFalse( RepairJob::status()['running'] );
+		unset( $_POST );
 	}
 }

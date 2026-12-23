@@ -258,6 +258,7 @@ class OrderLinksTest extends WP_UnitTestCase {
 			);
 			$sizes[] = count( $res['ids'] );
 			$this->assertSame( 45, $res['total'] );
+			$this->assertSame( 47, $res['any'] );
 			$this->assertSame( 2, $n );
 		}
 		$this->assertSame( array( 20, 20, 5 ), $sizes );
@@ -271,6 +272,7 @@ class OrderLinksTest extends WP_UnitTestCase {
 		$empty = array(
 			'ids'   => array(),
 			'total' => 0,
+			'any'   => 0,
 		);
 		$n     = $this->count_ours(
 			function () use ( $order, $alice, $empty ) {

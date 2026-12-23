@@ -29,6 +29,7 @@ final class Plugin {
 		self::$booted = true;
 
 		Lifecycle::register();
+		Account\Endpoint::register();
 
 		// The action fires only when WooCommerce is active, at its init, which comes after plugins_loaded.
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );

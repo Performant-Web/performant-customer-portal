@@ -17,3 +17,4 @@ Performant Customer Portal for WooCommerce is in development and not yet release
 
 = 0.1.0 =
 * In development.
+* Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.

@@ -1,0 +1,234 @@
+<?php
+/**
+ * SiteRepository: customer-scoped job site queries (SPEC §9, §13).
+ *
+ * @package Performant\CustomerPortal
+ */
+
+namespace Performant\CustomerPortal\Tests;
+
+use Performant\CustomerPortal\Lifecycle;
+use Performant\CustomerPortal\SiteRepository;
+use WP_UnitTestCase;
+
+/**
+ * Covers SiteRepository against real tables.
+ */
+class SiteRepositoryTest extends WP_UnitTestCase {
+
+	const ALICE = 11;
+	const BOB   = 12;
+
+	/**
+	 * Queries seen by the filter.
+	 *
+	 * @var string[]
+	 */
+	private $queries = array();
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		Lifecycle::install();
+	}
+
+	public function tear_down() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
+		delete_option( Lifecycle::OPT_VERSION );
+		delete_option( Lifecycle::OPT_STATE );
+		parent::tear_down();
+	}
+
+	private function fields( $name ) {
+		return array(
+			'name'      => $name,
+			'address_1' => '1 Main St',
+			'city'      => 'Leeds',
+			'country'   => 'GB',
+		);
+	}
+
+	private function add( $customer, $name, $status = 'active' ) {
+		$id = SiteRepository::insert( $customer, $this->fields( $name ) );
+		if ( 'active' !== $status ) {
+			SiteRepository::set_status( $id, $customer, $status );
+		}
+		return $id;
+	}
+
+	private function row( $id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM `' . Lifecycle::sites_table() . '` WHERE id = %d', $id ), ARRAY_A ); // phpcs:ignore WordPress.DB
+	}
+
+	private function capture() {
+		$this->queries = array();
+		add_filter(
+			'query',
+			function ( $sql ) {
+				$this->queries[] = $sql;
+				return $sql;
+			}
+		);
+	}
+
+	public function test_find_is_scoped_to_the_customer_and_never_says_why() {
+		$id = $this->add( self::ALICE, 'Home' );
+		$this->capture();
+		$found = SiteRepository::find_for_customer( $id, self::ALICE );
+		$this->assertSame( $id, $found['id'] );
+		$this->assertSame( self::ALICE, $found['customer_id'] );
+		$this->assertNull( SiteRepository::find_for_customer( $id, self::BOB ) );
+		$this->assertNull( SiteRepository::find_for_customer( 999, self::BOB ) );
+		$count = count( $this->queries );
+		$this->assertNull( SiteRepository::find_for_customer( 0, self::ALICE ) );
+		$this->assertNull( SiteRepository::find_for_customer( $id, 0 ) );
+		$this->assertCount( $count, $this->queries );
+		foreach ( $this->queries as $sql ) {
+			$this->assertStringContainsString( 'customer_id =', $sql );
+		}
+	}
+
+	public function test_every_customer_query_names_the_customer() {
+		$id = $this->add( self::ALICE, 'Home' );
+		$this->capture();
+		SiteRepository::page_for_customer( self::ALICE, 'active', 1 );
+		SiteRepository::active_for_customer( self::ALICE );
+		SiteRepository::counts_for_customer( self::ALICE );
+		SiteRepository::name_in_use( self::ALICE, 'home' );
+		SiteRepository::update( $id, self::ALICE, array( 'city' => 'York' ) );
+		SiteRepository::set_status( $id, self::ALICE, 'archived' );
+		SiteRepository::remove( $id, self::ALICE );
+		$this->assertNotEmpty( $this->queries );
+		foreach ( $this->queries as $sql ) {
+			$this->assertStringContainsString( 'customer_id =', $sql );
+		}
+	}
+
+	public function test_pages_of_20_ordered_case_insensitively() {
+		$this->add( self::ALICE, 'cherry' );
+		$this->add( self::ALICE, 'Banana' );
+		$this->add( self::ALICE, 'apple' );
+		for ( $i = 1; $i <= 18; $i++ ) {
+			$this->add( self::ALICE, sprintf( 'zone %02d', $i ) );
+		}
+		$this->add( self::BOB, 'Bobs' );
+		$one = SiteRepository::page_for_customer( self::ALICE, 'active', 1 );
+		$two = SiteRepository::page_for_customer( self::ALICE, 'active', 2 );
+		$this->assertCount( 20, $one );
+		$this->assertCount( 1, $two );
+		$this->assertSame( array( 'apple', 'Banana', 'cherry' ), array_column( array_slice( $one, 0, 3 ), 'name' ) );
+		$this->assertCount( 21, SiteRepository::active_for_customer( self::ALICE ) );
+	}
+
+	public function test_counts_come_from_one_query() {
+		$this->add( self::ALICE, 'a' );
+		$this->add( self::ALICE, 'b' );
+		$this->add( self::ALICE, 'c', 'archived' );
+		$this->add( self::BOB, 'd' );
+		$this->capture();
+		$counts = SiteRepository::counts_for_customer( self::ALICE );
+		$this->assertCount( 1, $this->queries );
+		$this->assertSame(
+			array(
+				'active'   => 2,
+				'archived' => 1,
+				'total'    => 3,
+			),
+			$counts
+		);
+		$this->assertSame( 4, SiteRepository::store_count() );
+		$this->assertSame(
+			array(
+				'sites'     => 4,
+				'customers' => 2,
+			),
+			SiteRepository::store_counts()
+		);
+	}
+
+	public function test_name_in_use() {
+		$id = $this->add( self::ALICE, 'Smith Residence' );
+		$this->assertTrue( SiteRepository::name_in_use( self::ALICE, 'smith residence' ) );
+		$this->assertFalse( SiteRepository::name_in_use( self::ALICE, 'smith residence', $id ) );
+		$this->assertFalse( SiteRepository::name_in_use( self::BOB, 'smith residence' ) );
+		SiteRepository::set_status( $id, self::ALICE, 'archived' );
+		$this->assertFalse( SiteRepository::name_in_use( self::ALICE, 'smith residence' ) );
+	}
+
+	public function test_update_and_set_status_rules() {
+		$id    = $this->add( self::ALICE, 'Home' );
+		$saved = 0;
+		add_action(
+			'perfportal_site_saved',
+			function () use ( &$saved ) {
+				++$saved;
+			}
+		);
+		$this->assertTrue( SiteRepository::update( $id, self::ALICE, array( 'name' => 'Home' ) ) );
+		$this->assertTrue( SiteRepository::update( $id, self::ALICE, array( 'name' => 'Home' ) ) );
+		$this->assertSame( 2, $saved );
+
+		SiteRepository::update( $id, self::BOB, array( 'name' => 'Hacked' ) );
+		SiteRepository::set_status( $id, self::BOB, 'archived' );
+		$this->assertSame( 'Home', $this->row( $id )['name'] );
+		$this->assertSame( 'active', $this->row( $id )['status'] );
+
+		SiteRepository::set_status( $id, self::ALICE, 'archived' );
+		SiteRepository::update( $id, self::ALICE, array( 'name' => 'Changed' ) );
+		$this->assertSame( 'Home', $this->row( $id )['name'] );
+		$this->assertFalse( SiteRepository::set_status( $id, self::ALICE, 'trash' ) );
+	}
+
+	public function test_insert_drops_unknown_keys() {
+		$id = SiteRepository::insert( self::ALICE, $this->fields( 'X' ) + array( 'customer_id' => self::BOB ) );
+		$this->assertSame( self::ALICE, SiteRepository::find_for_customer( $id, self::ALICE )['customer_id'] );
+	}
+
+	public function test_remove_needs_exactly_one_row_and_no_links() {
+		global $wpdb;
+		$free   = $this->add( self::ALICE, 'Free' );
+		$linked = $this->add( self::ALICE, 'Linked' );
+		$this->assertFalse( SiteRepository::remove( $free, self::BOB ) );
+		$this->assertTrue( SiteRepository::remove( $free, self::ALICE ) );
+		$this->assertNull( $this->row( $free ) );
+		$this->assertFalse( SiteRepository::remove( $free, self::ALICE ) );
+
+		foreach ( array( 'trash', 'checkout-draft' ) as $n => $status ) {
+			$wpdb->insert( // phpcs:ignore WordPress.DB
+				Lifecycle::links_table(),
+				array(
+					'order_id'    => 100 + $n,
+					'site_id'     => $linked,
+					'customer_id' => self::ALICE,
+					'status'      => $status,
+					'created_gmt' => '2026-01-01 00:00:00',
+				)
+			);
+			$this->assertFalse( SiteRepository::remove( $linked, self::ALICE ) );
+			$this->assertNotNull( $this->row( $linked ) );
+			$wpdb->delete( Lifecycle::links_table(), array( 'order_id' => 100 + $n ) ); // phpcs:ignore WordPress.DB
+		}
+	}
+
+	public function test_without_tables_every_method_is_empty_and_silent() {
+		delete_option( Lifecycle::OPT_VERSION );
+		$this->capture();
+		$this->assertNull( SiteRepository::find_for_customer( 1, 1 ) );
+		$this->assertSame( array(), SiteRepository::page_for_customer( 1, 'active', 1 ) );
+		$this->assertSame( array(), SiteRepository::active_for_customer( 1 ) );
+		$this->assertSame( 0, SiteRepository::counts_for_customer( 1 )['total'] );
+		$this->assertFalse( SiteRepository::name_in_use( 1, 'x' ) );
+		$this->assertSame( 0, SiteRepository::store_count() );
+		$this->assertSame( 0, SiteRepository::store_counts()['sites'] );
+		$this->assertSame( 0, SiteRepository::insert( 1, $this->fields( 'x' ) ) );
+		$this->assertFalse( SiteRepository::update( 1, 1, array( 'name' => 'x' ) ) );
+		$this->assertFalse( SiteRepository::set_status( 1, 1, 'archived' ) );
+		$this->assertFalse( SiteRepository::remove( 1, 1 ) );
+		$this->assertCount( 0, $this->queries );
+	}
+}

@@ -33,6 +33,7 @@ final class Plugin {
 		Account\SiteForms::register();
 		Http\NoCache::register();
 		Checkout\SiteChoice::register();
+		Checkout\ClassicField::register();
 		OrderLinkUpkeep::register();
 
 		if ( is_admin() ) {

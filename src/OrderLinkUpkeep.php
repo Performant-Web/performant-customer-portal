@@ -20,6 +20,13 @@ final class OrderLinkUpkeep {
 	private static array $redated = array();
 
 	/**
+	 * Ids of orders saved in this request with a changed customer.
+	 *
+	 * @var array<int,bool>
+	 */
+	private static array $rehomed = array();
+
+	/**
 	 * Hook the upkeep onto WooCommerce's order hooks (both storages: SPEC §15 question 1).
 	 */
 	public static function register(): void {
@@ -56,24 +63,41 @@ final class OrderLinkUpkeep {
 	 * @param mixed $order The order.
 	 */
 	public static function on_before_save( $order ): void {
-		if ( $order instanceof \WC_Order && $order->get_id() && array_key_exists( 'date_created', $order->get_changes() ) ) {
+		if ( ! $order instanceof \WC_Order || ! $order->get_id() ) {
+			return;
+		}
+		$changes = $order->get_changes();
+		if ( array_key_exists( 'date_created', $changes ) ) {
 			self::$redated[ $order->get_id() ] = true;
+		}
+		if ( array_key_exists( 'customer_id', $changes ) ) {
+			self::$rehomed[ $order->get_id() ] = true;
 		}
 	}
 
 	/**
-	 * After a save that changed the creation date, copy it (a save without that change makes no query of ours).
+	 * After a save that changed the creation date, copy it; after one that changed the customer, drop a stale link (a save without that change makes no query of ours).
 	 *
 	 * @param int       $order_id Order id.
 	 * @param \WC_Order $order    The order.
 	 */
 	public static function on_update( $order_id, $order = null ): void {
 		$order_id = (int) $order_id;
-		if ( empty( self::$redated[ $order_id ] ) || ! $order instanceof \WC_Order ) {
+		if ( ! $order instanceof \WC_Order ) {
 			return;
 		}
-		unset( self::$redated[ $order_id ] );
-		OrderLinks::set_created( $order_id, $order );
+		if ( ! empty( self::$redated[ $order_id ] ) ) {
+			unset( self::$redated[ $order_id ] );
+			OrderLinks::set_created( $order_id, $order );
+		}
+		if ( ! empty( self::$rehomed[ $order_id ] ) ) {
+			unset( self::$rehomed[ $order_id ] );
+			// A link naming another customer is no longer this order's (F4); the note is the evidence.
+			if ( OrderLinks::unlink_if_not_customer( $order_id, (int) $order->get_customer_id() ) ) {
+				// @phpstan-ignore method.notFound
+				$order->add_order_note( __( 'Job site removed: the order now belongs to another customer.', 'performant-customer-portal-for-woocommerce' ), 0, false );
+			}
+		}
 	}
 
 	/**

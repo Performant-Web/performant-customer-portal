@@ -10,11 +10,13 @@ namespace Performant\CustomerPortal\Tests;
 use Performant\CustomerPortal\Core\Jobs;
 use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
+use Performant\CustomerPortal\OrderLinks;
 use Performant\CustomerPortal\SiteRepository;
 use Performant\CustomerPortal\Status;
 use Performant\CustomerPortal\Tests\Account\PortalPageTestCase;
 
 require_once __DIR__ . '/Account/PortalPageTestCase.php';
+require_once dirname( __DIR__ ) . '/fixtures/portal/PortalFixture.php';
 
 /**
  * Each line in its condition, and the order they win in.
@@ -32,6 +34,7 @@ class StatusTest extends PortalPageTestCase {
 	}
 
 	public function tear_down() {
+		PortalFixture::destroy();
 		delete_option( 'perfportal_settings' );
 		parent::tear_down();
 	}
@@ -152,18 +155,68 @@ class StatusTest extends PortalPageTestCase {
 		$this->assertStringNotContainsString( 'Secret Depot', Status::diagnostics_text() );
 		$info = Status::site_health( array() );
 		$this->assertSame( 'Performant Customer Portal', $info['performant-customer-portal']['label'] );
-		$this->assertCount( count( $d ), $info['performant-customer-portal']['fields'] );
+		$fields = $info['performant-customer-portal']['fields'];
+		$this->assertCount( count( $d ), $fields );
+		foreach ( $d as $label => $value ) {
+			$this->assertSame( $value, $fields[ sanitize_key( $label ) ]['value'], $label );
+			$this->assertSame( $label, $fields[ sanitize_key( $label ) ]['label'] );
+		}
 		$this->assertFalse( $info['performant-customer-portal']['fields']['jobsitesactive']['private'] ?? false );
 	}
 
 	public function test_diagnostics_without_the_table() {
+		global $wpdb;
+		// SPEC §15: a missing version option is "tables missing" (Lifecycle::ready() reads only the option); drop the table as well.
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
 		delete_option( Lifecycle::OPT_VERSION );
+		$wpdb->last_error = '';
 		Lifecycle::set_state( 'table_error', 'boom' );
 		$d = Status::diagnostics();
 		$this->assertSame( '0', $d['Job sites active'] );
 		$this->assertSame( 'Not installed', $d['Table version'] );
 		$this->assertSame( 'boom', $d['Last table error'] );
+		$this->assertSame( '0', $d['Job sites archived'] );
+		$this->assertSame( '0', $d['Customers with job sites'] );
+		$this->assertSame( '0', $d['Linked orders'] );
+		$this->assertSame( '', $wpdb->last_error );
 		Lifecycle::set_state( 'table_error', null );
 		Lifecycle::install();
+	}
+
+	public function test_diagnostics_counts_on_the_portal_fixture() {
+		PortalFixture::create();
+		$d = Status::diagnostics();
+		$this->assertSame( '5', $d['Job sites active'] );
+		$this->assertSame( '1', $d['Job sites archived'] );
+		$this->assertSame( '3', $d['Customers with job sites'] );
+		$this->assertSame( (string) OrderLinks::count_listed(), $d['Linked orders'] );
+		$this->assertGreaterThan( 0, OrderLinks::count_listed() );
+	}
+
+	public function test_diagnostics_text_holds_nothing_of_the_fixture() {
+		$ids  = PortalFixture::create();
+		$text = Status::diagnostics_text();
+		$this->assertStringContainsString( 'Job sites active: 5', $text );
+		$needles = array();
+		foreach ( $ids['users'] as $id ) {
+			$user      = get_userdata( $id );
+			$needles[] = $user->user_login;
+			$needles[] = $user->user_email;
+			$needles[] = $user->display_name;
+			foreach ( SiteRepository::all_for_customer( (int) $id ) as $site ) {
+				foreach ( array( 'name', 'reference', 'address_1', 'city', 'postcode' ) as $key ) {
+					$needles[] = (string) ( $site[ $key ] ?? '' );
+				}
+			}
+		}
+		// Ids are short numbers that match by chance inside versions, so look for them as whole words after an id-like label only.
+		foreach ( $ids['users'] as $id ) {
+			$this->assertDoesNotMatchRegularExpression( '/(user|customer|order|site)[ _-]?id\W*' . (int) $id . '\b/i', $text );
+		}
+		$needles = array_filter( array_unique( $needles ), static fn( $n ) => strlen( $n ) >= 3 );
+		$this->assertNotEmpty( $needles );
+		foreach ( $needles as $needle ) {
+			$this->assertStringNotContainsString( $needle, $text, $needle );
+		}
 	}
 }

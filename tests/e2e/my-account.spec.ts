@@ -40,6 +40,11 @@ async function capturePage( page: Page, path: string ): Promise< PageCapture > {
 		const content = document.querySelector( '.woocommerce-MyAccount-content' )?.cloneNode( true ) as HTMLElement | undefined;
 		const take = ( selector: string ): string[] =>
 			Array.from( content?.querySelectorAll( selector ) ?? [] ).map( ( el ) => {
+				// The template's indentation before the element goes with it.
+				const gap = el.previousSibling;
+				if ( gap?.nodeType === Node.TEXT_NODE && ! gap.textContent?.trim() ) {
+					gap.remove();
+				}
 				el.remove();
 				return el.textContent?.trim() ?? '';
 			} );

@@ -161,7 +161,8 @@ final class Status {
 	 * @return mixed
 	 */
 	public static function site_health( $info ) {
-		if ( ! is_array( $info ) ) {
+		// Diagnostics read WooCommerce pages and settings; without it there is nothing safe to report (SPEC §11).
+		if ( ! is_array( $info ) || ! function_exists( 'WC' ) ) {
 			return $info;
 		}
 		$fields = array();

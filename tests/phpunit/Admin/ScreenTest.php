@@ -12,9 +12,11 @@ use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
 use Performant\CustomerPortal\Tests\Account\PortalPageTestCase;
+use Performant\CustomerPortal\Tests\PortalFixture;
 use WPDieException;
 
 require_once dirname( __DIR__ ) . '/Account/PortalPageTestCase.php';
+require_once dirname( __DIR__, 2 ) . '/fixtures/portal/PortalFixture.php';
 
 /**
  * Drives render() and save() against real tables.
@@ -101,6 +103,29 @@ class ScreenTest extends PortalPageTestCase {
 		$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
 		$this->assertStringContainsString( '<textarea id="perfportal-diagnostics"', $html );
 		$this->assertStringContainsString( 'Job sites active: 0', $html );
+		$this->assertLessThanOrEqual( 6, $mine );
+	}
+
+	public function test_screen_with_the_portal_fixture_stays_within_query_budget() {
+		PortalFixture::create();
+		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		get_userdata( $manager )->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager );
+		$mine  = 0;
+		$count = static function ( $query ) use ( &$mine ) {
+			if ( false !== strpos( $query, Lifecycle::links_table() ) || false !== strpos( $query, Lifecycle::sites_table() ) ) {
+				++$mine;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		remove_filter( 'query', $count );
+		PortalFixture::destroy();
+		$this->assertStringContainsString( 'Job sites active: 5', $html );
+		$this->assertGreaterThan( 0, $mine );
 		$this->assertLessThanOrEqual( 6, $mine );
 	}
 

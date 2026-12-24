@@ -65,7 +65,8 @@ final class Cli {
 	 */
 	public static function command_status( array $args, array $assoc ): void {
 		unset( $args );
-		self::finish( self::run_status(), (string) ( $assoc['format'] ?? 'table' ) );
+		$format = (string) ( $assoc['format'] ?? 'table' );
+		self::finish( self::run_status( $format ), $format );
 	}
 
 	/**
@@ -100,9 +101,9 @@ final class Cli {
 			/* translators: 1: the value given, 2: the allowed values. */
 			return self::result( 2, array( sprintf( __( "Unknown status '%1\$s'. Use one of: %2\$s.", 'performant-customer-portal-for-woocommerce' ), $status, implode( ', ', self::STATUSES ) ) ) );
 		}
-		if ( ! in_array( $format, self::FORMATS, true ) ) {
-			/* translators: 1: the value given, 2: the allowed values. */
-			return self::result( 2, array( sprintf( __( "Unknown format '%1\$s'. Use one of: %2\$s.", 'performant-customer-portal-for-woocommerce' ), $format, implode( ', ', self::FORMATS ) ) ) );
+		$format_error = self::format_error( $format );
+		if ( null !== $format_error ) {
+			return $format_error;
 		}
 		$user = ctype_digit( $customer ) ? get_user_by( 'id', (int) $customer ) : get_user_by( 'email', $customer );
 		if ( ! $user ) {
@@ -119,9 +120,14 @@ final class Cli {
 	/**
 	 * The status header's line and the counts.
 	 *
+	 * @param string $format table, json or csv.
 	 * @return array{code:int,messages:array<int,string>,items:?array<int,array<string,string>>,fields:array<int,string>}
 	 */
-	public static function run_status(): array {
+	public static function run_status( string $format = 'table' ): array {
+		$format_error = self::format_error( $format );
+		if ( null !== $format_error ) {
+			return $format_error;
+		}
 		$error = self::ensure_tables();
 		if ( null !== $error ) {
 			return $error;
@@ -215,6 +221,20 @@ final class Cli {
 		}
 		/* translators: %s: the database error. */
 		return self::result( 1, array( sprintf( __( "The plugin's tables could not be created: %s", 'performant-customer-portal-for-woocommerce' ), $error ) ) );
+	}
+
+	/**
+	 * The red result for a --format outside table, json or csv, or null when it is allowed.
+	 *
+	 * @param string $format The format given.
+	 * @return array{code:int,messages:array<int,string>,items:?array<int,array<string,string>>,fields:array<int,string>}|null
+	 */
+	private static function format_error( string $format ): ?array {
+		if ( in_array( $format, self::FORMATS, true ) ) {
+			return null;
+		}
+		/* translators: 1: the value given, 2: the allowed values. */
+		return self::result( 2, array( sprintf( __( "Unknown format '%1\$s'. Use one of: %2\$s.", 'performant-customer-portal-for-woocommerce' ), $format, implode( ', ', self::FORMATS ) ) ) );
 	}
 
 	/**

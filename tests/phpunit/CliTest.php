@@ -109,6 +109,17 @@ class CliTest extends PortalPageTestCase {
 		$this->assertSame( (string) OrderLinks::count_listed(), $out['items'][0]['orders'] );
 	}
 
+	public function test_status_refuses_an_unknown_format_with_exit_2() {
+		$out = Cli::run_status( 'xml' );
+		$this->assertSame( 2, $out['code'] );
+		$this->assertSame( "Unknown format 'xml'. Use one of: table, json, csv.", $out['messages'][0] );
+		$this->assertNull( $out['items'] );
+	}
+
+	public function test_status_accepts_json() {
+		$this->assertSame( 0, Cli::run_status( 'json' )['code'] );
+	}
+
 	private function stale_links(): void {
 		global $wpdb;
 		$bobs = wc_create_order( array( 'customer_id' => $this->ids['users']['bob'] ) );

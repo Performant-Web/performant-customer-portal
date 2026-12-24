@@ -233,4 +233,30 @@ class PrivacyTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( Privacy::KEY, $erasers );
 		$this->assertNotFalse( has_action( 'admin_init', array( Privacy::class, 'add_policy_text' ) ) );
 	}
+
+	public function test_policy_text_is_suggested_to_the_site_owner(): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-privacy-policy-content.php';
+		// The registration only runs in an admin request, after admin_init. Fire only our callback: the core
+		// admin_init callbacks try to reach WordPress.org, which a test must not do.
+		$saved                              = $GLOBALS['wp_filter']['admin_init'] ?? new \WP_Hook();
+		$GLOBALS['wp_filter']['admin_init'] = new \WP_Hook(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		set_current_screen( 'dashboard' );
+		try {
+			add_action( 'admin_init', array( Privacy::class, 'add_policy_text' ) );
+			do_action( 'admin_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		} finally {
+			$GLOBALS['wp_filter']['admin_init'] = $saved; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+		// get_suggested_policy_text() lists only changes against a saved policy page, so read the registry itself.
+		$registry = ( new \ReflectionProperty( \WP_Privacy_Policy_Content::class, 'policy_content' ) )->getValue();
+		$ours     = array_values(
+			array_filter(
+				(array) $registry,
+				static fn( $entry ) => 'Performant Customer Portal for WooCommerce' === $entry['plugin_name']
+			)
+		);
+		$this->assertCount( 1, $ours );
+		$this->assertStringContainsString( 'save job sites in My Account', $ours[0]['policy_text'] );
+	}
 }

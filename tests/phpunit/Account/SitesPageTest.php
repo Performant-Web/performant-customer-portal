@@ -176,6 +176,8 @@ class SitesPageTest extends PortalPageTestCase {
 		);
 		$this->assertDoesNotMatchRegularExpression( '#<option value="[^"]+"[^>]*selected#', $html );
 		$this->assertMatchesRegularExpression( '#<select[^>]*name="shipping_country"#', $html );
+		$this->assertMatchesRegularExpression( '#<select[^>]*name="shipping_country"[^>]*class="[^"]*\bcountry_to_state\b#', $html );
+		$this->assertMatchesRegularExpression( '#<p class="[^"]*\baddress-field\b[^"]*"[^>]*id="shipping_country_field"#', $html );
 		$this->assertMatchesRegularExpression( '#<option value=""[^>]*>Select a country / region…</option>#', $html );
 		$this->assertStringContainsString( 'value="Miami yard"', $html );
 	}

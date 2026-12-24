@@ -124,9 +124,9 @@ final class SitesPage {
 	private static function fields_for( string $country ): array {
 		$fields = SiteValidator::fields( $country );
 		if ( '' === $country && isset( $fields['country'] ) ) {
-			$fields['country']['type']    = 'select';
-			$fields['country']['class']   = array( 'country_to_state' );
-			$fields['country']['options'] = array( '' => __( 'Select a country / region…', 'performant-customer-portal-for-woocommerce' ) ) + WC()->countries->get_shipping_countries();
+			$fields['country']['type']        = 'select';
+			$fields['country']['input_class'] = array( 'country_to_state', 'country_select' );
+			$fields['country']['options']     = array( '' => __( 'Select a country / region…', 'performant-customer-portal-for-woocommerce' ) ) + WC()->countries->get_shipping_countries();
 		}
 		return $fields;
 	}

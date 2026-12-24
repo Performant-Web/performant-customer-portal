@@ -34,6 +34,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 * The link repair: a background job that deletes or corrects order links that drifted (an order deleted or moved to another customer, a job site removed), and starts by itself on activation when links exist.
 * The link repair checks every row when a batch stops early for time; a run no longer ends with rows unchecked.
 * A job site in a country the store no longer ships to is not offered at checkout, and its edit form asks for the country again; its orders still show.
+* The job site edit form's country select switches the state list when a country is chosen, as WooCommerce's own country field does.
 * An order that moves to another customer, or becomes a guest order, loses its job site, with a private order note.
 * The Orders list has a Job site column, on both the high-performance and the posts order storage: the order's job site, or a dash.
 * Order emails can show the job site, when "Show the job site in order emails" is on: one line in HTML and plain text, for the customer and the store.

@@ -168,6 +168,54 @@ class ClassicFieldTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'customer_id', $inline );
 	}
 
+	private function page_with( string $content ): int {
+		return self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_content' => $content,
+			)
+		);
+	}
+
+	public function test_nothing_on_a_block_checkout_page_and_the_shortcode_control_enqueues(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->seed();
+		wp_set_current_user( $this->alice );
+		SiteChoice::forget();
+
+		$block = $this->page_with( '<!-- wp:woocommerce/checkout /-->' );
+		update_option( 'woocommerce_checkout_page_id', $block );
+		$this->go_to( get_permalink( $block ) );
+		ClassicField::enqueue();
+		$this->assertFalse( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
+
+		$shortcode = $this->page_with( '[woocommerce_checkout]' );
+		$this->go_to( get_permalink( $shortcode ) );
+		ClassicField::enqueue();
+		$this->assertTrue( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
+	}
+
+	public function test_nothing_on_the_order_pay_or_order_received_endpoints(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->seed();
+		wp_set_current_user( $this->alice );
+		SiteChoice::forget();
+		$this->go_to( get_permalink( $this->page_with( '[woocommerce_checkout]' ) ) );
+
+		global $wp;
+		foreach ( array( 'order-pay', 'order-received' ) as $endpoint ) {
+			$wp->query_vars[ $endpoint ] = '1';
+			ClassicField::enqueue();
+			$this->assertFalse( wp_script_is( ClassicField::HANDLE, 'enqueued' ), $endpoint );
+			unset( $wp->query_vars[ $endpoint ] );
+		}
+
+		ClassicField::enqueue();
+		$this->assertTrue( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
+	}
+
 	public function test_script_is_two_kilobytes_or_less_gzipped(): void {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions -- A local file in a test.
 		$js = file_get_contents( dirname( __DIR__, 3 ) . '/assets/js/checkout-classic.js' );

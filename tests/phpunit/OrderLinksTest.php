@@ -136,13 +136,30 @@ class OrderLinksTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Runs on both storages.
+	 * A checkout draft placed: the status and the creation date follow the order, on both storages.
 	 *
 	 * @dataProvider storages
 	 * @param bool $hpos Whether HPOS is on.
 	 */
-	public function test_status_trash_untrash_delete( bool $hpos ) {
+	public function test_placed_draft_takes_new_status_and_date( bool $hpos ) {
 		$this->storage( $hpos );
+		$alice = self::factory()->user->create();
+		$order = $this->order( $alice, 'checkout-draft' );
+		$id    = $order->get_id();
+		OrderLinks::link( $order, $this->site( $alice ), $alice );
+		$this->assertSame( 'checkout-draft', $this->row( $id )['status'] );
+
+		$order->set_date_created( 1614834367 ); // 2021-03-04 05:06:07 UTC.
+		$order->update_status( 'pending' );
+		$this->assertSame( 'pending', $this->row( $id )['status'] );
+		$this->assertSame( '2021-03-04 05:06:07', $this->row( $id )['created_gmt'] );
+	}
+
+	/**
+	 * HPOS: trash, untrash and delete go through the order's own calls, which fire WooCommerce's hooks.
+	 */
+	public function test_hpos_trash_untrash_delete() {
+		$this->storage( true );
 		$alice = self::factory()->user->create();
 		$order = $this->order( $alice );
 		$id    = $order->get_id();
@@ -150,24 +167,44 @@ class OrderLinksTest extends WP_UnitTestCase {
 
 		$this->assertSame( 1, $this->count_ours( fn() => $order->update_status( 'completed' ) ) );
 		$this->assertSame( 'completed', $this->row( $id )['status'] );
+		$order->update_status( 'processing' );
+		$this->assertSame( 'processing', $this->row( $id )['status'] );
+
+		// Trashing leaves the object we hold with id 0, so the next steps use a fresh copy of the order.
+		$order->delete( false );
+		$this->assertSame( 'trash', $this->row( $id )['status'] );
+
+		wc_get_order( $id )->untrash();
+		$this->assertSame( 'processing', $this->row( $id )['status'] );
+
+		$this->assertInstanceOf( \WC_Order::class, wc_get_order( $id ) );
+		wc_get_order( $id )->delete( true );
+		$this->assertNull( $this->row( $id ) );
+	}
+
+	/**
+	 * Posts storage: trash, untrash and delete go through the post functions, which the orders list uses.
+	 */
+	public function test_posts_trash_untrash_delete() {
+		$this->storage( false );
+		$alice = self::factory()->user->create();
+		$order = $this->order( $alice );
+		$id    = $order->get_id();
+		OrderLinks::link( $order, $this->site( $alice ), $alice );
+
+		$this->assertSame( 1, $this->count_ours( fn() => $order->update_status( 'completed' ) ) );
+		$this->assertSame( 'completed', $this->row( $id )['status'] );
+		$order->update_status( 'processing' );
+		$this->assertSame( 'processing', $this->row( $id )['status'] );
 
 		wp_trash_post( $id );
-		if ( $hpos ) {
-			wc_get_order( $id )->delete( false );
-		}
 		$this->assertSame( 'trash', $this->row( $id )['status'] );
 
 		wp_untrash_post( $id );
-		if ( $hpos ) {
-			$o = wc_get_order( $id );
-			$o->untrash();
-		}
-		$this->assertNotSame( 'trash', $this->row( $id )['status'] );
+		$this->assertSame( 'processing', $this->row( $id )['status'] );
 
+		$this->assertInstanceOf( \WC_Order::class, wc_get_order( $id ) );
 		wp_delete_post( $id, true );
-		if ( $hpos ) {
-			wc_get_order( $id ) ? wc_get_order( $id )->delete( true ) : null;
-		}
 		$this->assertNull( $this->row( $id ) );
 	}
 

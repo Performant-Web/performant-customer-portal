@@ -34,6 +34,11 @@ class StatusTest extends PortalPageTestCase {
 	}
 
 	public function tear_down() {
+		// A test that drops the tables must not leave them missing for the tests after it, even when it fails part-way.
+		if ( ! Lifecycle::ready() ) {
+			Lifecycle::set_state( 'table_error', null );
+			Lifecycle::install();
+		}
 		PortalFixture::destroy();
 		delete_option( 'perfportal_settings' );
 		parent::tear_down();
@@ -179,8 +184,6 @@ class StatusTest extends PortalPageTestCase {
 		$this->assertSame( '0', $d['Customers with job sites'] );
 		$this->assertSame( '0', $d['Linked orders'] );
 		$this->assertSame( '', $wpdb->last_error );
-		Lifecycle::set_state( 'table_error', null );
-		Lifecycle::install();
 	}
 
 	public function test_diagnostics_counts_on_the_portal_fixture() {

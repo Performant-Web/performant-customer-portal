@@ -155,6 +155,29 @@ class ScreenTest extends PortalPageTestCase {
 		$this->assertLessThanOrEqual( 6, $mine );
 	}
 
+	/**
+	 * Each checkbox label is printed once, so a screen reader does not read it twice (issue #29).
+	 */
+	public function test_checkbox_labels_appear_once() {
+		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		get_userdata( $manager )->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		// The Copy diagnostics textarea repeats the labels as plain text; only the form's markup matters here.
+		preg_match( '#<form.*</form>#s', $html, $form );
+
+		$labels = array(
+			'Offer job sites at checkout',
+			'Show the job site in order emails',
+			'Keep data when the plugin is deleted',
+		);
+		foreach ( $labels as $label ) {
+			$this->assertSame( 1, substr_count( $form[0], $label ), $label );
+		}
+	}
+
 	public function test_idle_screen_offers_the_section() {
 		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
 		get_userdata( $manager )->add_cap( 'manage_woocommerce' );

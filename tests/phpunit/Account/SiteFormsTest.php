@@ -168,6 +168,55 @@ class SiteFormsTest extends PortalPageTestCase {
 		$this->assertNull( $this->row( $free ) );
 	}
 
+	public function test_reposting_an_unshipped_job_site_unchanged_asks_for_a_country_and_changes_nothing() {
+		update_option( 'woocommerce_allowed_countries', 'specific' );
+		update_option( 'woocommerce_specific_allowed_countries', array( 'CA' ) );
+		$id     = SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'      => 'Miami yard',
+				'address_1' => '1 Ocean Dr',
+				'city'      => 'Miami',
+				'state'     => 'FL',
+				'postcode'  => '33101',
+				'country'   => 'US',
+			)
+		);
+		$site   = SiteRepository::find_for_customer( $id, $this->alice );
+		$before = $this->row( $id );
+		// What the edit form posts when the prompt option is left selected: every field as it was, country empty.
+		$result = $this->act(
+			$this->alice,
+			'save',
+			$id,
+			array(
+				'perfportal_name'    => $site['name'],
+				'shipping_country'   => '',
+				'shipping_address_1' => $site['address_1'],
+				'shipping_city'      => $site['city'],
+				'shipping_state'     => $site['state'],
+				'shipping_postcode'  => $site['postcode'],
+			)
+		);
+		$this->assertSame( '', $result['redirect'] );
+		$this->assertSame( 'Choose a country the store delivers to.', $result['errors']['country'] );
+		$this->assertSame( $before, $this->row( $id ) );
+
+		$html = $this->capture(
+			function () use ( $site, $result ) {
+				SitesPage::render_form(
+					array(
+						'view' => 'edit',
+						'site' => $site,
+					),
+					$result['values'],
+					$result['errors']
+				);
+			}
+		);
+		$this->assertStringContainsString( 'Choose a country the store delivers to.', $html );
+	}
+
 	public function test_customer_cap_stops_a_forged_save() {
 		$this->many( 200 );
 		$result = SiteForms::handle( $this->alice, $this->form() );

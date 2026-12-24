@@ -175,7 +175,32 @@ class SitesPageTest extends PortalPageTestCase {
 			}
 		);
 		$this->assertDoesNotMatchRegularExpression( '#<option value="[^"]+"[^>]*selected#', $html );
+		$this->assertMatchesRegularExpression( '#<select[^>]*name="shipping_country"#', $html );
+		$this->assertMatchesRegularExpression( '#<option value=""[^>]*>Select a country / region…</option>#', $html );
 		$this->assertStringContainsString( 'value="Miami yard"', $html );
+	}
+
+	public function test_list_still_shows_a_job_site_in_a_country_no_longer_shipped_to() {
+		update_option( 'woocommerce_allowed_countries', 'specific' );
+		update_option( 'woocommerce_specific_allowed_countries', array( 'CA' ) );
+		$us = SiteRepository::insert(
+			$this->alice,
+			array(
+				'name'      => 'Miami yard',
+				'address_1' => '1 Ocean Dr',
+				'city'      => 'Miami',
+				'postcode'  => '33101',
+				'country'   => 'US',
+			)
+		);
+		$this->link( 1, $us, 'completed', '2026-05-09 10:00:00' );
+		$this->link( 2, $us, 'processing', '2026-05-10 10:00:00' );
+		$html = $this->list_html();
+		$this->assertSame( 1, $this->row_count( $html ) );
+		$this->assertStringContainsString( 'Miami yard', $html );
+		$this->assertStringContainsString( 'Miami, 33101', $html );
+		$this->assertMatchesRegularExpression( '#data-title="Orders">2</td>#', $html );
+		$this->assertMatchesRegularExpression( '#data-title="Open">1</td>#', $html );
 	}
 
 	public function test_form_error_is_a_notice() {

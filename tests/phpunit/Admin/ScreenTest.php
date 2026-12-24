@@ -102,6 +102,9 @@ class ScreenTest extends PortalPageTestCase {
 		$this->assertStringContainsString( 'No job sites yet.', $html );
 		$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
 		$this->assertStringContainsString( '<textarea id="perfportal-diagnostics"', $html );
+		// Labelled by its heading (a11y.spec: axe-core's "label" rule).
+		$this->assertStringContainsString( '<h2 id="perfportal-diagnostics-title">', $html );
+		$this->assertMatchesRegularExpression( '/<textarea id="perfportal-diagnostics"[^>]* aria-labelledby="perfportal-diagnostics-title"/', $html );
 		$this->assertStringContainsString( 'Job sites active: 0', $html );
 		$this->assertLessThanOrEqual( 6, $mine );
 	}

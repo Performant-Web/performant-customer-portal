@@ -119,9 +119,9 @@ final class ScreenView {
 	 * @param array{colour:string,text:string}|null $line The status line.
 	 */
 	private static function diagnostics_section( ?array $line ): void {
-		echo '<h2>' . esc_html__( 'Diagnostics', 'performant-customer-portal-for-woocommerce' ) . '</h2>';
+		echo '<h2 id="perfportal-diagnostics-title">' . esc_html__( 'Diagnostics', 'performant-customer-portal-for-woocommerce' ) . '</h2>';
 		echo '<p class="description">' . esc_html__( 'Paste this into a support request. It holds settings, versions and counts, and no customer data.', 'performant-customer-portal-for-woocommerce' ) . '</p>';
-		echo '<textarea id="perfportal-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( Status::diagnostics_text( $line ) ) . '</textarea>';
+		echo '<textarea id="perfportal-diagnostics" class="large-text code" rows="12" readonly aria-labelledby="perfportal-diagnostics-title">' . esc_textarea( Status::diagnostics_text( $line ) ) . '</textarea>';
 		echo '<p><button type="button" class="button" id="perfportal-copy" hidden>' . esc_html__( 'Copy diagnostics', 'performant-customer-portal-for-woocommerce' ) . '</button> <span id="perfportal-copied" aria-live="polite"></span></p>';
 		$done = esc_js( __( 'Copied.', 'performant-customer-portal-for-woocommerce' ) );
 		echo '<script>( function () { var b = document.getElementById( "perfportal-copy" ), t = document.getElementById( "perfportal-diagnostics" ); if ( ! b || ! navigator.clipboard ) { return; } b.hidden = false; b.addEventListener( "click", function () { navigator.clipboard.writeText( t.value ).then( function () { document.getElementById( "perfportal-copied" ).textContent = "' . $done . '"; } ); } ); }() );</script>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped above.

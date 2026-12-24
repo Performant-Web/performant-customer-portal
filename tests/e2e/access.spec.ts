@@ -4,10 +4,25 @@ import { clearPortal, portalContext, seedPortal, type PortalIds } from './utils/
 import { setPluginStatus } from './utils/main-flow';
 import { wpCli } from './utils/debug-log';
 
-// The access matrix for F1's pages (SPEC §12): the list, alice's job site page and its edit form, as a
-// logged-out visitor, bob, sam and alice. The server routes are AccessMatrixTest's (PHPUnit).
+// The access matrix's pages (SPEC §12): the list, alice's job site page and its edit form, the Orders tab and
+// view-order of alice's order, its order-received and order-pay pages opened with the order key, and the checkout
+// page's data, as a logged-out visitor, bob, sam and alice. The server routes are AccessMatrixTest's (PHPUnit).
 const NAMES = { alice: [ 'Smith residence', 'Lake house' ], bob: [ 'Bob depot', 'Bob yard' ], sam: [ 'Sam shed' ] };
 const ALICE_NAMES = [ ...NAMES.alice, 'Old job', '12 Oak St' ];
+const INNER =
+	'<!-- wp:performant-portal/job-site {"lock":{"remove":true,"move":true}} --><div data-block-name="performant-portal/job-site" class="wp-block-performant-portal-job-site"></div><!-- /wp:performant-portal/job-site -->';
+const USERS = [ null, 'bob', 'sam', 'alice' ] as const;
+
+/** No job site name of alice's anywhere in the page's HTML, scripts and inline data included. */
+async function expectNoAliceSite( page: Page, cell: string ): Promise< void > {
+	const html = await page.content();
+	for ( const name of ALICE_NAMES ) {
+		expect( html, `${ cell }: ${ name }` ).not.toContain( name );
+	}
+}
+
+/** Who a cell is for, in the test's title. */
+const label = ( who: ( typeof USERS )[ number ] ) => who ?? 'a logged-out visitor';
 
 /** The page without the admin bar and without nonce values, so two 404s can be compared. */
 async function comparable( page: Page ): Promise< string > {
@@ -24,14 +39,47 @@ test.describe( 'Access matrix: pages (F1)', () => {
 	test.setTimeout( 300_000 );
 
 	let ids: PortalIds;
+	let pending = 0; // A pending order of alice's on Smith residence, for the order-pay page.
+	let classicPage = 0; // A [woocommerce_checkout] page and a Checkout block page with our inner block (SPEC §15 question 2).
+	let blockPage = 0;
+	let comingSoon = '';
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		await setPluginStatus( requestUtils, 'active' );
 		wpCli( 'rewrite flush' ); // The endpoint's rewrite rule.
+		// WooCommerce's coming-soon page would hide checkout from everyone but an administrator.
+		comingSoon = wpCli( 'option get woocommerce_coming_soon' ).trim();
+		wpCli( 'option update woocommerce_coming_soon no' );
 		ids = seedPortal();
+		pending = Number(
+			wpCli(
+				`eval 'use Performant\\CustomerPortal\\OrderLinks; $o = wc_create_order( array( "customer_id" => ${ ids.users.alice } ) ); ` +
+					`$o->add_product( wc_get_product( ${ ids.products.simple } ), 1 ); $o->calculate_totals(); $o->set_status( "pending" ); $o->save(); ` +
+					`OrderLinks::link( $o, ${ ids.sites.smith }, ${ ids.users.alice } ); echo $o->get_id();'`
+			).trim()
+		);
+		classicPage = Number(
+			wpCli( `post create --post_type=page --post_status=publish --post_title="Classic checkout access" --post_content="[woocommerce_checkout]" --porcelain` ).trim()
+		);
+		const checkoutPage = Number( wpCli( 'option get woocommerce_checkout_page_id' ).trim() );
+		const source = await requestUtils.rest< { content: { raw: string } } >( { path: `/wp/v2/pages/${ checkoutPage }`, params: { context: 'edit' } } );
+		const content = source.content.raw.replace( /(<!-- wp:woocommerce\/checkout-shipping-address-block [^>]*-->\s*<div[^>]*>\s*<\/div>\s*)(<!-- \/wp:woocommerce\/checkout-shipping-address-block -->)/, `$1${ INNER }$2` );
+		expect( content ).toContain( 'performant-portal/job-site' );
+		blockPage = ( await requestUtils.rest< { id: number } >( { method: 'POST', path: '/wp/v2/pages', data: { title: 'Block checkout access', status: 'publish', content } } ) ).id;
 	} );
 
-	test.afterAll( () => clearPortal() );
+	test.afterAll( () => {
+		if ( pending ) {
+			wpCli( `eval '$o = wc_get_order( ${ pending } ); if ( $o ) { $o->delete( true ); }'` );
+		}
+		for ( const id of [ classicPage, blockPage ] ) {
+			if ( id ) {
+				wpCli( `post delete ${ id } --force` );
+			}
+		}
+		wpCli( `option update woocommerce_coming_soon ${ comingSoon || 'no' }` );
+		clearPortal();
+	} );
 
 	test( 'a logged-out visitor gets the login form and no job site data', async ( { browser } ) => {
 		const context = await portalContext( browser, null );
@@ -92,4 +140,90 @@ test.describe( 'Access matrix: pages (F1)', () => {
 		await expect( page.locator( '#perfportal_name' ) ).toHaveValue( 'Smith residence' );
 		await context.close();
 	} );
+
+	for ( const who of USERS ) {
+		test( `Orders tab and view-order of alice's order, as ${ label( who ) }`, async ( { browser } ) => {
+			const order = ids.orders.alice[ 0 ]; // Linked to Smith residence.
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+
+			await page.goto( '/my-account/orders/', { waitUntil: 'domcontentloaded' } );
+			if ( who === null ) {
+				await expect( page.locator( 'form.woocommerce-form-login' ) ).toBeVisible();
+			} else if ( who === 'alice' ) {
+				await expect( page.locator( 'table.woocommerce-orders-table' ) ).toContainText( 'Smith residence' );
+			} else {
+				await expect( page.locator( '.woocommerce-MyAccount-content' ) ).toBeVisible();
+				await expect( page.locator( '.woocommerce-MyAccount-content' ) ).not.toContainText( `#${ order }` );
+			}
+			if ( who !== 'alice' ) {
+				await expectNoAliceSite( page, 'orders' );
+			}
+
+			await page.goto( `/my-account/view-order/${ order }/`, { waitUntil: 'domcontentloaded' } );
+			if ( who === null ) {
+				await expect( page.locator( 'form.woocommerce-form-login' ) ).toBeVisible();
+			} else if ( who === 'alice' ) {
+				await expect( page.locator( '.perfportal-order-job-site' ) ).toHaveText( 'Job site: Smith residence (J-104)' );
+			} else {
+				// WooCommerce refuses on the front end, the shop manager included.
+				await expect( page.getByText( 'Invalid order.' ) ).toBeVisible();
+				await expect( page.locator( '.woocommerce-order-details' ) ).toHaveCount( 0 );
+			}
+			if ( who !== 'alice' ) {
+				await expectNoAliceSite( page, 'view-order' );
+			}
+			await context.close();
+		} );
+
+		test( `order-received and order-pay of alice's order with its key, as ${ label( who ) }: no job site name`, async ( { browser } ) => {
+			const keys = JSON.parse(
+				wpCli( `eval 'echo wp_json_encode( array( wc_get_order( ${ ids.orders.alice[ 0 ] } )->get_order_key(), wc_get_order( ${ pending } )->get_order_key() ) );'` ).trim()
+			) as [ string, string ];
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+
+			const received = await page.goto( `/checkout/order-received/${ ids.orders.alice[ 0 ] }/?key=${ keys[ 0 ] }`, { waitUntil: 'domcontentloaded' } );
+			expect( received?.status() ).toBeLessThan( 400 );
+			await expect( page.getByText( 'Thank you. Your order has been received.' ) ).toBeVisible();
+			// The order's details only for its customer.
+			await expect( page.getByText( `Order #: ${ ids.orders.alice[ 0 ] }` ) ).toHaveCount( who === 'alice' ? 1 : 0 );
+			await expect( page.getByRole( 'heading', { name: 'Order details' } ) ).toHaveCount( who === 'alice' ? 1 : 0 );
+			await expectNoAliceSite( page, 'order-received' );
+
+			const pay = await page.goto( `/checkout/order-pay/${ pending }/?pay_for_order=true&key=${ keys[ 1 ] }`, { waitUntil: 'domcontentloaded' } );
+			expect( pay?.status() ).toBeLessThan( 400 );
+			await expect( page.getByRole( 'main' ) ).toBeVisible();
+			if ( who === 'alice' ) {
+				await expect( page.locator( '#order_review' ) ).toContainText( 'Lab widget' );
+			}
+			await expectNoAliceSite( page, 'order-pay' );
+			await context.close();
+		} );
+
+		test( `checkout page data, as ${ label( who ) }`, async ( { browser } ) => {
+			const own = who === null ? [] : NAMES[ who ];
+			const others = [ ...( who === 'alice' ? [] : NAMES.alice ), ...( who === 'bob' ? [] : NAMES.bob ), ...( who === 'sam' ? [] : NAMES.sam ), 'Old job' ];
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+			await page.goto( '/?add-to-cart=' + ids.products.simple, { waitUntil: 'domcontentloaded' } );
+
+			// The Checkout block with our inner block (its data inline) and the classic checkout (the select).
+			for ( const [ path, form ] of [
+				[ `/?page_id=${ blockPage }`, '.wp-block-woocommerce-checkout' ],
+				[ `/?page_id=${ classicPage }`, 'form.woocommerce-checkout' ],
+			] ) {
+				await page.goto( path, { waitUntil: 'domcontentloaded' } );
+				await expect( page.locator( form ), path ).toHaveCount( 1 );
+				const html = await page.content();
+				for ( const name of own ) {
+					expect( html, `${ path }: ${ name }` ).toContain( name );
+				}
+				for ( const name of others ) {
+					expect( html, `${ path }: ${ name }` ).not.toContain( name );
+				}
+			}
+			await context.close();
+		} );
+	}
 } );

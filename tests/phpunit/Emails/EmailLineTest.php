@@ -32,6 +32,13 @@ class EmailLineTest extends PortalPageTestCase {
 	 */
 	private $queries = 0;
 
+	/**
+	 * Outbound HTTP request URLs seen.
+	 *
+	 * @var string[]
+	 */
+	private $http = array();
+
 	public function set_up() {
 		parent::set_up();
 		\Performant\CustomerPortal\Emails\EmailLine::register();
@@ -44,6 +51,7 @@ class EmailLineTest extends PortalPageTestCase {
 		remove_all_filters( 'perfportal_site_label' );
 		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ), 10 );
 		remove_filter( 'query', array( $this, 'count_query' ) );
+		remove_filter( 'pre_http_request', array( $this, 'record_http' ), 10 );
 		delete_option( Lifecycle::OPT_SETTINGS );
 		Settings::forget_cache();
 		parent::tear_down();
@@ -170,5 +178,27 @@ class EmailLineTest extends PortalPageTestCase {
 		add_filter( 'perfportal_site_label', fn( $label, $site, $context ) => $context . ':' . $label, 10, 3 );
 		$this->assertStringContainsString( 'Job site: email:Smith residence (J-104)', $this->emails( $order, false )[0] );
 		$this->assertSame( array(), $this->sent, 'Rendering an email sends none.' );
+	}
+
+	public function test_triggered_emails_are_the_only_mail_and_no_http() {
+		$order     = $this->linked();
+		$mailers   = WC()->mailer()->get_emails();
+		$triggered = array( $mailers['WC_Email_Customer_Processing_Order'], $mailers['WC_Email_New_Order'] );
+		foreach ( $triggered as $email ) {
+			$this->assertTrue( $email->is_enabled(), get_class( $email ) . ' must be enabled for the count to mean anything.' );
+		}
+		add_filter( 'pre_http_request', array( $this, 'record_http' ), 10, 3 );
+		foreach ( $triggered as $email ) {
+			$email->trigger( $order->get_id() );
+		}
+		remove_filter( 'pre_http_request', array( $this, 'record_http' ), 10 );
+		$this->assertCount( count( $triggered ), $this->sent, 'One wp_mail call per email WooCommerce triggered.' );
+		$this->assertSame( array(), $this->http, 'No outbound HTTP request.' );
+		$this->assertStringContainsString( 'Job site: Smith residence (J-104)', $this->sent[0] );
+	}
+
+	public function record_http( $pre, $args, $url ) {
+		$this->http[] = $url;
+		return $pre;
 	}
 }

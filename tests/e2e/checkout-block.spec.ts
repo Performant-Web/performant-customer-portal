@@ -107,7 +107,7 @@ test.describe( 'Checkout block: job site', () => {
 			const address = () => page.evaluate( () => Array.from( document.querySelectorAll< HTMLInputElement >( 'form input[id^="billing-"], form select[id^="billing-"]' ) ).map( ( el ) => el.id + '=' + el.value ) );
 			const before = await address();
 			await select.selectOption( { label: 'Smith residence — J-104, Toronto' } );
-			await page.waitForLoadState( 'networkidle' );
+			await expect( select ).toHaveValue( String( ids.sites.smith ) );
 			expect( await address() ).toEqual( before );
 			await expect( page.locator( '#shipping-address_1' ) ).toHaveCount( 0 );
 			await page.getByRole( 'button', { name: /place order/i } ).click();

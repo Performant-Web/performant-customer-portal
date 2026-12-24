@@ -123,8 +123,9 @@ test.describe( 'Classic checkout: job site', () => {
 				)
 			);
 		const before = await fields();
-		await page.locator( '#perfportal_site_id' ).selectOption( { label: 'Smith residence — J-104, Toronto' } );
-		await page.waitForLoadState( 'networkidle' );
+		const site = page.locator( '#perfportal_site_id' );
+		await site.selectOption( { label: 'Smith residence — J-104, Toronto' } );
+		await expect( site ).toHaveValue( String( ids.sites.smith ) );
 		expect( await fields() ).toEqual( before );
 
 		await page.locator( '#payment_method_cheque' ).check();

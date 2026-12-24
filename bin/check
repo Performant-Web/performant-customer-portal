@@ -464,6 +464,8 @@ main() {
 		check_eslint assets/js/
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
+		# The large fixture's budgets (group "large", excluded by phpunit.xml.dist) are the nightly's.
+		if [ "$MODE" = full ]; then check_phpunit "PHPUnit large" phpunit-large.log "" "--group large --exclude-group none"; fi
 		check_budget
 		check_plugin_check
 		if [ "$MODE" = gate ]; then check_e2e_changed; else check_e2e; fi

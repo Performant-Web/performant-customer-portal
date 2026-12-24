@@ -38,18 +38,18 @@ async function capturePage( page: Page, path: string ): Promise< PageCapture > {
 			( /\/job-sites\/$/.test( a.getAttribute( 'href' ) ?? '' ) ? navItems : nav ).push( item );
 		} );
 		const content = document.querySelector( '.woocommerce-MyAccount-content' )?.cloneNode( true ) as HTMLElement | undefined;
-		const take = ( selector: string ): string[] =>
+		// The Orders template indents each column, so a column's indentation goes with it; our line has none.
+		const take = ( selector: string, indented = false ): string[] =>
 			Array.from( content?.querySelectorAll( selector ) ?? [] ).map( ( el ) => {
-				// The template's indentation before the element goes with it.
 				const gap = el.previousSibling;
-				if ( gap?.nodeType === Node.TEXT_NODE && ! gap.textContent?.trim() ) {
+				if ( indented && gap?.nodeType === Node.TEXT_NODE && ! gap.textContent?.trim() ) {
 					gap.remove();
 				}
 				el.remove();
 				return el.textContent?.trim() ?? '';
 			} );
-		const columnHeaders = take( 'th.woocommerce-orders-table__header-perfportal-job-site' );
-		const columnCells = take( '.woocommerce-orders-table__cell-perfportal-job-site' ).length;
+		const columnHeaders = take( 'th.woocommerce-orders-table__header-perfportal-job-site', true );
+		const columnCells = take( '.woocommerce-orders-table__cell-perfportal-job-site', true ).length;
 		const orderRows = content?.querySelectorAll( 'tr.woocommerce-orders-table__row' ).length ?? 0;
 		const lines = take( 'p.perfportal-order-job-site' );
 		content?.querySelectorAll< HTMLInputElement >( 'input[name*="nonce"]' ).forEach( ( input ) => input.setAttribute( 'value', 'NONCE' ) );

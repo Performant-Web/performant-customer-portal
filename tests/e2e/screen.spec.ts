@@ -24,6 +24,8 @@ test.describe( 'Customer Portal screen', () => {
 		// The org specs (tests/e2e/org/) call deleteAllPages(), which removes WooCommerce's My Account page, and they
 		// run before this spec: put the page back (WooCommerce's own installer, a no-op while it exists).
 		testsCli( "wp eval 'WC_Install::create_pages(); flush_rewrite_rules( false );'" );
+		// Active before any test runs, so afterEach always finds the settings screen, even after a failed test.
+		await requestUtils.rest( { method: 'PUT', path: `/wp/v2/plugins/${ PLUGIN }`, data: { status: 'active' } } );
 		const id = await findCustomerId( requestUtils );
 		const data = { password: CUSTOMER_PASSWORD, email: CUSTOMER_EMAIL, roles: [ 'customer' ] };
 		if ( id === undefined ) {
@@ -48,8 +50,7 @@ test.describe( 'Customer Portal screen', () => {
 		await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
 	} );
 
-	test( 'change the menu label and see it in My Account', async ( { admin, page, browser, requestUtils } ) => {
-		await requestUtils.rest( { method: 'PUT', path: `/wp/v2/plugins/${ PLUGIN }`, data: { status: 'active' } } );
+	test( 'change the menu label and see it in My Account', async ( { admin, page, browser } ) => {
 		await admin.visitAdminPage( 'admin.php', 'page=performant-customer-portal' );
 		await expect( page.getByRole( 'heading', { name: 'Customer Portal', level: 1 } ) ).toBeVisible();
 		// Exactly one status line, whatever the store holds; the text is covered by PHPUnit (StatusTest).

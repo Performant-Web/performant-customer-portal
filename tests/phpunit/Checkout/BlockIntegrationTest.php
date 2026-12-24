@@ -120,6 +120,9 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->rows( $order->get_id() ) );
 	}
 
+	/**
+	 * Without the RouteException in on_update_order, refused() fails on 'Expected a refusal.' (#62).
+	 */
 	public function test_another_customers_or_archived_site_is_refused(): void {
 		wp_set_current_user( $this->alice );
 		$order = $this->order( $this->alice );
@@ -172,6 +175,9 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->rows( $order->get_id() ) );
 	}
 
+	/**
+	 * Without SiteChoice::write's `! $reread` branch the block path reads the site again: [3, 1, 0] (#62).
+	 */
 	public function test_queries_are_two_one_and_zero(): void {
 		wp_set_current_user( $this->alice );
 		$site  = $this->site( $this->alice );

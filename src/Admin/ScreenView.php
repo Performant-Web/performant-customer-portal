@@ -153,7 +153,8 @@ final class ScreenView {
 	 * @param string $help    Help text.
 	 */
 	private static function check_row( string $name, string $label, bool $checked, string $help ): void {
-		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td><label><input type="checkbox" name="' . esc_attr( $name ) . '" value="1"' . checked( $checked, true, false ) . '> ' . esc_html( $label ) . '</label>';
+		// The label is read once, inside the checkbox's own <label>; the header cell stays empty (issue #29).
+		echo '<tr><th scope="row"></th><td><label><input type="checkbox" name="' . esc_attr( $name ) . '" value="1"' . checked( $checked, true, false ) . '> ' . esc_html( $label ) . '</label>';
 		if ( '' !== $help ) {
 			echo '<p class="description">' . esc_html( $help ) . '</p>';
 		}

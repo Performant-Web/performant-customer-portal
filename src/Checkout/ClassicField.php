@@ -1,11 +1,14 @@
 <?php
 /**
- * The classic checkout's Job site select and its script (SPEC §9, F3).
+ * The classic checkout's Job site select, the save-as-job-site control and their script (SPEC §9, F3, F8).
  *
  * @package Performant\CustomerPortal
  */
 
 namespace Performant\CustomerPortal\Checkout;
+
+use Performant\CustomerPortal\Lifecycle;
+use Performant\CustomerPortal\Settings;
 
 /**
  * Prints the select on woocommerce_before_order_notes and hands the script the addresses; nothing for anyone else.
@@ -31,7 +34,18 @@ final class ClassicField {
 	 * Print the select.
 	 */
 	public static function render(): void {
-		$sites = SiteChoice::offered( get_current_user_id() );
+		self::select( SiteChoice::offered( get_current_user_id() ) );
+		if ( self::saves_sites( get_current_user_id() ) ) {
+			self::save_control();
+		}
+	}
+
+	/**
+	 * Print the select, for a customer who has job sites.
+	 *
+	 * @param array<int,array<string,mixed>> $sites The job sites offered.
+	 */
+	private static function select( array $sites ): void {
 		if ( ! $sites ) {
 			return;
 		}
@@ -54,6 +68,50 @@ final class ClassicField {
 	}
 
 	/**
+	 * Print the "Save this delivery address as a job site" checkbox and its two fields (F8). The script hides the whole
+	 * control while a job site or local pickup is chosen, and shows the fields only while the box is ticked.
+	 */
+	private static function save_control(): void {
+		$text = static fn( string $label, int $max ): array => array(
+			'type'              => 'text',
+			'label'             => $label,
+			'class'             => array( 'form-row-wide' ),
+			'custom_attributes' => array( 'maxlength' => $max ),
+		);
+		echo '<div id="perfportal-save-site">';
+		// @phpstan-ignore function.notFound
+		woocommerce_form_field(
+			SiteSaver::TICK,
+			array(
+				'type'  => 'checkbox',
+				'label' => __( 'Save this delivery address as a job site', 'performant-customer-portal-for-woocommerce' ),
+				'class' => array( 'form-row-wide' ),
+			),
+			0
+		);
+		echo '<div id="perfportal-save-site-fields">';
+		// @phpstan-ignore function.notFound
+		woocommerce_form_field( SiteSaver::NAME, array_merge( $text( __( 'Job site name', 'performant-customer-portal-for-woocommerce' ), 100 ), array( 'required' => true ) ), '' );
+		// @phpstan-ignore function.notFound
+		woocommerce_form_field( SiteSaver::REFERENCE, $text( __( 'Your reference (job or PO number)', 'performant-customer-portal-for-woocommerce' ), 50 ), '' );
+		echo '</div></div>';
+	}
+
+	/**
+	 * Whether this shopper gets the save control: F3's rules, and the cart needs a delivery address to save.
+	 *
+	 * @param int $user_id User id.
+	 */
+	private static function saves_sites( int $user_id ): bool {
+		if ( $user_id < 1 || ! Settings::checkout() || ! Settings::enabled_for_user( $user_id ) || ! Lifecycle::ready() ) {
+			return false;
+		}
+		$cart = function_exists( 'WC' ) ? WC()->cart : null;
+		// @phpstan-ignore-next-line function.notFound
+		return $cart && $cart->needs_shipping_address() && ! wc_ship_to_billing_address_only();
+	}
+
+	/**
 	 * Load the script and the addresses, on the classic checkout form only.
 	 */
 	public static function enqueue(): void {
@@ -69,7 +127,7 @@ final class ClassicField {
 			return;
 		}
 		$sites = SiteChoice::offered( get_current_user_id() );
-		if ( ! $sites ) {
+		if ( ! $sites && ! self::saves_sites( get_current_user_id() ) ) {
 			return;
 		}
 		$data = array();

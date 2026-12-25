@@ -1,0 +1,110 @@
+import { test, expect } from '@wordpress/e2e-test-utils-playwright';
+import { portalContext, seedPortal, clearPortal, type PortalIds, PORTAL_PASSWORD } from './utils/portal-lab';
+import { submitLoginForm } from './utils/login';
+import { testsCli } from './utils/debug-log';
+
+// F8 on the classic checkout (SPEC §8): tick the box, name the job site, the order saves and links it.
+test.describe( 'Checkout: save a job site (classic)', () => {
+	let ids: PortalIds;
+	let pageId = 0;
+	let shipTo = 'billing';
+	let rateId = 0;
+	let cheque = '';
+
+	test.beforeAll( async ( { requestUtils } ) => {
+		ids = seedPortal();
+		shipTo = testsCli( 'wp option get woocommerce_ship_to_destination' ).trim() || 'billing';
+		testsCli( 'wp option update woocommerce_ship_to_destination shipping' );
+		cheque = testsCli( `wp eval 'echo base64_encode( wp_json_encode( get_option( "woocommerce_cheque_settings", false ) ) );'` ).trim();
+		testsCli( `wp eval '$s = (array) get_option( "woocommerce_cheque_settings" ); $s["enabled"] = "yes"; update_option( "woocommerce_cheque_settings", $s );'` );
+		rateId = Number( testsCli( `wp eval 'echo ( new WC_Shipping_Zone( 0 ) )->add_shipping_method( "flat_rate" );'` ).trim() );
+		const page = await requestUtils.rest< { id: number } >( {
+			method: 'POST',
+			path: '/wp/v2/pages',
+			data: { title: 'Save site lab', status: 'publish', content: '[woocommerce_checkout]' },
+		} );
+		pageId = page.id;
+	} );
+
+	test.afterAll( async ( { requestUtils } ) => {
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/pages/${ pageId }`, params: { force: true } } );
+		testsCli( `wp option update woocommerce_ship_to_destination ${ shipTo }` );
+		testsCli( `wp eval '$v = json_decode( base64_decode( "${ cheque }" ), true ); $v ? update_option( "woocommerce_cheque_settings", $v ) : delete_option( "woocommerce_cheque_settings" );'` );
+		testsCli( `wp eval '( new WC_Shipping_Zone( 0 ) )->delete_shipping_method( ${ rateId } );'` );
+		clearPortal();
+	} );
+
+	test( 'a customer with no job site saves one at checkout; choosing a job site hides the control', async ( { browser, requestUtils } ) => {
+		const login = `savesite${ Date.now() }`;
+		const user = await requestUtils.rest< { id: number } >( {
+			method: 'POST',
+			path: '/wp/v2/users',
+			data: { username: login, email: `${ login }@example.test`, password: PORTAL_PASSWORD, roles: [ 'customer' ] },
+		} );
+		const context = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		const page = await context.newPage();
+		await submitLoginForm( page, login, PORTAL_PASSWORD );
+		await page.goto( '/?add-to-cart=' + ids.products.simple );
+		await page.goto( `/?page_id=${ pageId }` );
+
+		await expect( page.locator( '#perfportal_site_id' ) ).toHaveCount( 0 );
+		const tick = page.getByLabel( 'Save this delivery address as a job site' );
+		await expect( tick ).not.toBeChecked();
+		await expect( page.locator( '#perfportal_new_site_name' ) ).toBeHidden();
+		await tick.check();
+		await page.locator( '#perfportal_new_site_name' ).fill( 'Lake house' );
+		await page.locator( '#perfportal_new_site_reference' ).fill( 'J-200' );
+
+		const fill: Record< string, string > = {
+			billing_first_name: 'Carol',
+			billing_last_name: 'Lab',
+			billing_address_1: '1 Elm St',
+			billing_city: 'Ottawa',
+			billing_postcode: 'K1A 0B1',
+			billing_phone: '6135550100',
+			billing_email: `${ login }@example.test`,
+		};
+		for ( const [ id, value ] of Object.entries( fill ) ) {
+			await page.locator( `#${ id }` ).fill( value );
+		}
+		await page.locator( '#billing_country' ).selectOption( 'CA' );
+		await page.locator( '#billing_state' ).selectOption( 'ON' );
+		await page.locator( '#ship-to-different-address-checkbox' ).check();
+		const ship: Record< string, string > = {
+			shipping_first_name: 'Site',
+			shipping_last_name: 'Contact',
+			shipping_address_1: '5 Shore Rd',
+			shipping_city: 'Kingston',
+			shipping_postcode: 'K7L 1A1',
+		};
+		for ( const [ id, value ] of Object.entries( ship ) ) {
+			await page.locator( `#${ id }` ).fill( value );
+		}
+		await page.locator( '#shipping_country' ).selectOption( 'CA' );
+		await page.locator( '#shipping_state' ).selectOption( 'ON' );
+		await page.locator( '#payment_method_cheque' ).check();
+		await page.locator( '#place_order' ).click();
+		await page.waitForURL( /order-received/ );
+
+		testsCli( 'wp rewrite flush' );
+		await page.goto( '/my-account/job-sites/' );
+		const row = page.locator( 'tr', { hasText: 'Lake house' } );
+		await expect( row ).toContainText( 'J-200' );
+		await expect( row.locator( 'td' ).nth( 2 ) ).toHaveText( '1' );
+		await context.close();
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+
+		// A customer who has a job site: choosing it hides the control, "No job site" brings it back.
+		const alice = await portalContext( browser, 'alice' );
+		const aPage = await alice.newPage();
+		await aPage.goto( '/?add-to-cart=' + ids.products.simple );
+		await aPage.goto( `/?page_id=${ pageId }` );
+		const control = aPage.getByLabel( 'Save this delivery address as a job site' );
+		await expect( control ).toBeVisible();
+		await aPage.locator( '#perfportal_site_id' ).selectOption( { label: 'Smith residence — J-104, Toronto' } );
+		await expect( control ).toBeHidden();
+		await aPage.locator( '#perfportal_site_id' ).selectOption( '0' );
+		await expect( control ).toBeVisible();
+		await alice.close();
+	} );
+} );

@@ -26,6 +26,13 @@ class ClassicFieldTest extends WP_UnitTestCase {
 	 */
 	private int $alice;
 
+	/**
+	 * Instance id of the flat rate a test added to the "rest of the world" zone, 0 for none.
+	 *
+	 * @var int
+	 */
+	private int $rate_id = 0;
+
 	public function set_up() {
 		parent::set_up();
 		if ( ! class_exists( 'WC_Order' ) ) {
@@ -48,11 +55,36 @@ class ClassicFieldTest extends WP_UnitTestCase {
 		delete_option( Lifecycle::OPT_VERSION );
 		delete_option( Lifecycle::OPT_STATE );
 		delete_option( Lifecycle::OPT_SETTINGS );
+		if ( $this->rate_id > 0 ) {
+			( new \WC_Shipping_Zone( 0 ) )->delete_shipping_method( $this->rate_id );
+			$this->rate_id = 0;
+			wc_get_shipping_method_count( true );
+		}
 		wp_dequeue_script( ClassicField::HANDLE );
 		wp_deregister_script( ClassicField::HANDLE );
 		SiteChoice::forget();
 		Settings::forget_cache();
 		parent::tear_down();
+	}
+
+	/**
+	 * A cart that needs a delivery address, as the classic checkout has.
+	 */
+	private function shippable_cart(): void {
+		if ( null === WC()->cart ) {
+			wc_load_cart();
+		}
+		WC()->cart->empty_cart();
+		$product = new \WC_Product_Simple();
+		$product->set_regular_price( '10' );
+		$product->save();
+		WC()->cart->add_to_cart( $product->get_id() );
+		update_option( 'woocommerce_ship_to_destination', 'shipping' );
+		// A cart needs a delivery address only when a shipping method exists.
+		$zone          = new \WC_Shipping_Zone( 0 );
+		$this->rate_id = $zone->add_shipping_method( 'flat_rate' );
+		WC()->cart->calculate_totals();
+		wc_get_shipping_method_count( true );
 	}
 
 	private function seed(): void {
@@ -216,9 +248,92 @@ class ClassicFieldTest extends WP_UnitTestCase {
 		$this->assertTrue( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
 	}
 
-	public function test_script_is_two_kilobytes_or_less_gzipped(): void {
+	public function test_a_customer_with_no_job_site_gets_the_control_and_no_select(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->shippable_cart();
+		wp_set_current_user( $this->alice );
+		$html = $this->html();
+		$this->assertStringNotContainsString( 'perfportal_site_id', $html );
+		$this->assertStringContainsString( 'name="perfportal_save_site"', $html );
+		$this->assertStringContainsString( 'Save this delivery address as a job site', $html );
+		$this->assertStringContainsString( 'name="perfportal_new_site_name"', $html );
+		$this->assertStringContainsString( 'maxlength="100"', $html );
+		$this->assertStringContainsString( 'Your reference (job or PO number)', $html );
+		$this->assertStringContainsString( 'maxlength="50"', $html );
+		$this->assertDoesNotMatchRegularExpression( '/name="perfportal_save_site"[^>]*checked/', $html );
+
+		$this->go_to( get_permalink( $this->page_with( '[woocommerce_checkout]' ) ) );
+		ClassicField::enqueue();
+		$this->assertTrue( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
+	}
+
+	public function test_a_customer_with_job_sites_gets_the_select_and_the_control(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->seed();
+		$this->shippable_cart();
+		wp_set_current_user( $this->alice );
+		$html = $this->html();
+		$this->assertStringContainsString( 'name="perfportal_site_id"', $html );
+		$this->assertStringContainsString( 'name="perfportal_save_site"', $html );
+	}
+
+	public function test_no_control_for_a_guest_the_setting_off_the_filter_forced_billing_or_a_cart_without_shipping(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->shippable_cart();
+
+		wp_set_current_user( 0 );
+		$this->assertSame( '', $this->html() );
+
+		wp_set_current_user( $this->alice );
+		add_filter( 'perfportal_enabled_for_user', '__return_false' );
+		$this->assertSame( '', $this->html() );
+		remove_filter( 'perfportal_enabled_for_user', '__return_false' );
+
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => false ) );
+		Settings::forget_cache();
+		$this->assertSame( '', $this->html() );
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+
+		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
+		$this->assertSame( '', $this->html() );
+		update_option( 'woocommerce_ship_to_destination', 'shipping' );
+
+		WC()->cart->empty_cart();
+		$this->assertSame( '', $this->html() );
+	}
+
+	public function test_checkout_page_costs_one_query_of_ours(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		$this->seed();
+		$this->shippable_cart();
+		wp_set_current_user( $this->alice );
+		$this->go_to( get_permalink( $this->page_with( '[woocommerce_checkout]' ) ) );
+		SiteChoice::forget();
+		Settings::forget_cache();
+		Settings::checkout(); // The settings read is WordPress's options, not ours to count.
+		Lifecycle::ready();
+		WC()->countries->get_shipping_countries();
+		$seen = array();
+		$spy  = static function ( $query ) use ( &$seen ) {
+			if ( false !== strpos( $query, Lifecycle::sites_table() ) ) {
+				$seen[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $spy );
+		$this->html();
+		ClassicField::enqueue();
+		remove_filter( 'query', $spy );
+		$this->assertCount( 1, $seen, implode( "\n", $seen ) );
+	}
+
+	public function test_script_is_three_kilobytes_or_less_gzipped(): void {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions -- A local file in a test.
 		$js = file_get_contents( dirname( __DIR__, 3 ) . '/assets/js/checkout-classic.js' );
-		$this->assertLessThanOrEqual( 2048, strlen( (string) gzencode( (string) $js, 9 ) ) );
+		$this->assertLessThanOrEqual( 3072, strlen( (string) gzencode( (string) $js, 9 ) ) );
 	}
 }

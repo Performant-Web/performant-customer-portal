@@ -248,4 +248,40 @@ class SiteRepositoryTest extends WP_UnitTestCase {
 		$this->assertFalse( SiteRepository::remove( 1, 1 ) );
 		$this->assertCount( 0, $this->queries );
 	}
+
+	public function test_insert_many_adds_active_rows_for_the_given_customer_only() {
+		$row  = array(
+			'name'      => 'One',
+			'address_1' => '1 Road',
+			'city'      => 'Leeds',
+			'country'   => 'GB',
+		);
+		$seen = array();
+		add_action(
+			'perfportal_site_saved',
+			static function ( $id, $customer ) use ( &$seen ) {
+				$seen[] = array( $id, $customer );
+			},
+			10,
+			2
+		);
+		$ids = SiteRepository::insert_many( self::ALICE, array( $row, array_merge( $row, array( 'name' => 'Two' ) ) ) );
+		$this->assertCount( 2, $ids );
+		$this->assertSame( array( 'One', 'Two' ), array( SiteRepository::find_for_customer( $ids[0], self::ALICE )['name'], SiteRepository::find_for_customer( $ids[1], self::ALICE )['name'] ) );
+		$this->assertSame( 'active', SiteRepository::find_for_customer( $ids[0], self::ALICE )['status'] );
+		$this->assertNull( SiteRepository::find_for_customer( $ids[0], self::BOB ) );
+		$this->assertSame( array( array( $ids[0], self::ALICE ), array( $ids[1], self::ALICE ) ), $seen );
+		$this->assertSame( array(), SiteRepository::insert_many( self::ALICE, array() ) );
+	}
+
+	public function test_import_context_reads_store_total_and_active_names_in_one_query() {
+		SiteRepository::insert( self::ALICE, array( 'name' => 'Alpha' ) );
+		$gone = SiteRepository::insert( self::ALICE, array( 'name' => 'Gone' ) );
+		SiteRepository::set_status( $gone, self::ALICE, 'archived' );
+		SiteRepository::insert( self::BOB, array( 'name' => 'Bobs' ) );
+		$context = SiteRepository::import_context( self::ALICE );
+		$this->assertSame( 3, $context['store'] );
+		$this->assertSame( 2, $context['total'] );
+		$this->assertSame( array( 'alpha' ), $context['names'] );
+	}
 }

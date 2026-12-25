@@ -10,6 +10,7 @@ namespace Performant\CustomerPortal\Tests;
 use Performant\CustomerPortal\Account\Endpoint;
 use Performant\CustomerPortal\Account\OrderDisplay;
 use Performant\CustomerPortal\Account\SiteExport;
+use Performant\CustomerPortal\Account\SiteImport;
 use Performant\CustomerPortal\Account\SiteForms;
 use Performant\CustomerPortal\Account\SitesPage;
 use Performant\CustomerPortal\SiteCsv;
@@ -237,6 +238,63 @@ class AccessMatrixTest extends PortalPageTestCase {
 		);
 		$this->assertSame( SiteCsv::write( SiteRepository::all_for_customer( $id ) ), $result['csv'] );
 		$this->assertCount( count( SiteRepository::all_for_customer( $id ) ), SiteCsv::read( (string) $result['csv'] )['rows'] );
+	}
+
+	/**
+	 * The v0.2 route job-sites/import/ and POST import (SPEC §12): rows go to the session customer only.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_import( string $who ) {
+		$this->act_as( $who );
+		$route = Endpoint::route( 'import' );
+		if ( 'visitor' === $who ) {
+			$this->assertSame( 'logged-out', $route['view'] );
+			$before                    = $this->snapshot();
+			$_POST                     = array( 'perfportal_action' => 'import' );
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$this->capture( array( SiteImport::class, 'maybe_handle' ) );
+			unset( $_POST );
+			$_SERVER['REQUEST_METHOD'] = 'GET';
+			$this->assertSame( $before, $this->snapshot() );
+			return;
+		}
+		$this->assertSame( 'import', $route['view'] );
+		$id     = get_current_user_id();
+		$before = $this->snapshot();
+		$file   = array(
+			'error'    => UPLOAD_ERR_OK,
+			'name'     => 'sites.csv',
+			'tmp_name' => wp_tempnam( 'perfportal' ),
+		);
+		file_put_contents( $file['tmp_name'], "name,address_1,city,postcode,country\nImported,1 Road,Leeds,LS1 1AA,GB\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$post   = array(
+			'perfportal_action' => 'import',
+			'perfportal_nonce'  => wp_create_nonce( SitesPage::NONCE ),
+		);
+		$result = SiteImport::handle( $id, $post, $file, false );
+		unlink( $file['tmp_name'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$this->assertSame( 1, $result['imported'] );
+		$names = array_column( SiteRepository::all_for_customer( $id ), 'name' );
+		$this->assertContains( 'Imported', $names );
+		foreach ( $this->ids['users'] as $key => $other ) {
+			if ( $other !== $id ) {
+				$this->assertNotContains( 'Imported', array_column( SiteRepository::all_for_customer( $other ), 'name' ), $key );
+			}
+		}
+		$this->assertNotSame( $before, $this->snapshot() );
+	}
+
+	/**
+	 * A user the filter refuses gets 404 for the import page.
+	 */
+	public function test_import_page_is_404_for_a_refused_user() {
+		add_filter( 'perfportal_enabled_for_user', '__return_false' );
+		$this->act_as( 'bob' );
+		$route = Endpoint::route( 'import' );
+		remove_filter( 'perfportal_enabled_for_user', '__return_false' );
+		$this->assertSame( 404, $route['status'] );
 	}
 
 	/**

@@ -258,5 +258,6 @@ class PrivacyTest extends WP_UnitTestCase {
 		);
 		$this->assertCount( 1, $ours );
 		$this->assertStringContainsString( 'save job sites in My Account', $ours[0]['policy_text'] );
+		$this->assertStringContainsString( 'Customers can export their job sites as a file and import such a file.', $ours[0]['policy_text'] );
 	}
 }

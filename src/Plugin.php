@@ -31,6 +31,7 @@ final class Plugin {
 		Lifecycle::register();
 		Account\Endpoint::register();
 		Account\SiteExport::register();
+		Account\SiteImport::register();
 		Account\SiteForms::register();
 		Http\NoCache::register();
 		Checkout\SiteChoice::register();

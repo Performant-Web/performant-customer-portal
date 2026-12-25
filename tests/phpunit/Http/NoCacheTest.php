@@ -102,6 +102,11 @@ class NoCacheTest extends WP_UnitTestCase {
 		$this->assertTrue( NoCache::applies() );
 	}
 
+	public function test_applies_on_the_import_page() {
+		$this->on_endpoint( Settings::slug(), 'import/' );
+		$this->assertTrue( NoCache::applies() );
+	}
+
 	public function test_applies_on_orders_and_view_order() {
 		$this->on_endpoint( 'orders' );
 		$this->assertTrue( NoCache::applies() );

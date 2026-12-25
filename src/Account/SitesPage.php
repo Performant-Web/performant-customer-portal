@@ -70,6 +70,20 @@ final class SitesPage {
 	}
 
 	/**
+	 * Draw the import page: a file field and the button.
+	 */
+	public static function render_import(): void {
+		self::template(
+			'job-site-import.php',
+			array(
+				'action' => Endpoint::url(),
+				'back'   => Endpoint::url(),
+				'nonce'  => wp_create_nonce( self::NONCE ),
+			)
+		);
+	}
+
+	/**
 	 * Draw the add or edit form, empty, filled from the job site, or refilled after errors.
 	 *
 	 * @param array<string,mixed>       $route      The route from Endpoint (view new or edit, with the site for edit).

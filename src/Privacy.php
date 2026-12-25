@@ -182,7 +182,7 @@ final class Privacy {
 		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
 			return;
 		}
-		$text = __( 'If you have an account, you can save job sites in My Account: a name, a reference and a delivery address. You can choose one for an order. We keep them until you remove them or your account is deleted. They are shown only to you and to our staff on your orders.', 'performant-customer-portal-for-woocommerce' );
+		$text = __( 'If you have an account, you can save job sites in My Account: a name, a reference and a delivery address. You can choose one for an order. We keep them until you remove them or your account is deleted. Customers can export their job sites as a file and import such a file. They are shown only to you and to our staff on your orders.', 'performant-customer-portal-for-woocommerce' );
 		wp_add_privacy_policy_content( 'Performant Customer Portal for WooCommerce', wp_kses_post( wpautop( $text ) ) );
 	}
 

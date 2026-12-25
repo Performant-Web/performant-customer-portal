@@ -33,6 +33,11 @@ final class SiteForms {
 		if ( 'POST' !== $method || ! isset( $_POST['perfportal_action'] ) ) {
 			return;
 		}
+		// Export and import have their own handlers; SiteForms must not answer them with "not found".
+		// phpcs:ignore WordPress.Security.NonceVerification
+		if ( in_array( $_POST['perfportal_action'], array( 'export', 'import' ), true ) ) {
+			return;
+		}
 		$user_id = get_current_user_id();
 		if ( $user_id < 1 || ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( Endpoint::KEY ) || ! Settings::enabled_for_user( $user_id ) ) {
 			return;

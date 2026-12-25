@@ -170,4 +170,21 @@ class NoCacheTest extends WP_UnitTestCase {
 		NoCache::send();
 		$this->assertSame( $count, did_filter( 'nocache_headers' ) );
 	}
+
+	/**
+	 * The export response goes out with the no-cache headers and DONOTCACHEPAGE.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_export_response_is_sent_no_cache() {
+		ob_start();
+		\Performant\CustomerPortal\Account\SiteExport::send( "name\n" );
+		ob_end_clean();
+		$this->assertTrue( NoCache::sent() );
+		$this->assertTrue( defined( 'DONOTCACHEPAGE' ) );
+		$this->assertTrue( (bool) did_filter( 'nocache_headers' ) );
+		$this->assertStringContainsString( 'no-store', wp_get_nocache_headers()['Cache-Control'] );
+		$this->assertStringContainsString( 'private', wp_get_nocache_headers()['Cache-Control'] );
+	}
 }

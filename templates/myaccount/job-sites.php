@@ -47,6 +47,14 @@ $perfportal_list_url = $perfportal_archived ? Endpoint::url( '', array( 'view' =
 		<?php endif; ?>
 	</p>
 
+	<?php if ( ! $perfportal_archived ) : ?>
+		<form class="perfportal-export" method="post" action="<?php echo esc_url( Endpoint::url() ); ?>">
+			<input type="hidden" name="perfportal_nonce" value="<?php echo esc_attr( $nonce ); ?>">
+			<input type="hidden" name="perfportal_action" value="export">
+			<button type="submit" class="woocommerce-button button export"><?php esc_html_e( 'Export job sites', 'performant-customer-portal-for-woocommerce' ); ?></button>
+		</form>
+	<?php endif; ?>
+
 	<?php if ( ! $sites ) : ?>
 		<p class="perfportal-empty">
 			<?php

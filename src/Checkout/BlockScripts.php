@@ -7,6 +7,7 @@
 
 namespace Performant\CustomerPortal\Checkout;
 
+use Performant\CustomerPortal\SiteValidator;
 use Automattic\WooCommerce\Blocks\Integrations\IntegrationInterface;
 
 /**
@@ -41,12 +42,12 @@ final class BlockScripts implements IntegrationInterface {
 	}
 
 	/**
-	 * Front-end scripts: only for a customer with job sites (§15 question 2 records the guest fallback).
+	 * Front-end scripts: for a logged-in customer the setting and the filter allow, with or without job sites (F8).
 	 *
 	 * @return string[]
 	 */
 	public function get_script_handles() {
-		return $this->sites() ? array( self::HANDLE ) : array();
+		return SiteChoice::active_for( get_current_user_id() ) ? array( self::HANDLE ) : array();
 	}
 
 	/**
@@ -59,12 +60,21 @@ final class BlockScripts implements IntegrationInterface {
 	}
 
 	/**
-	 * The job sites: id, text and the seven address fields; never a customer id, never for a guest.
+	 * The job sites: id, text and the seven address fields; never a customer id. `canSave` is true under the
+	 * customer cap (counted from the sites offered, no extra query; the server checks the cap on submit anyway).
+	 * Nothing for a guest, the setting off or the filter refusing.
 	 *
 	 * @return array<string,mixed>
 	 */
 	public function get_script_data() {
-		return array( 'sites' => $this->sites() );
+		if ( ! SiteChoice::active_for( get_current_user_id() ) ) {
+			return array();
+		}
+		$sites = $this->sites();
+		return array(
+			'sites'   => $sites,
+			'canSave' => count( $sites ) < SiteValidator::customer_cap(),
+		);
 	}
 
 	/**

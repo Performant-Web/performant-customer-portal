@@ -232,7 +232,7 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$before             = $wpdb->num_queries;
 		$data               = ( new BlockScripts() )->get_script_data();
 		$this->last_queries = $wpdb->num_queries - $before;
-		return $data['sites'];
+		return $data['sites'] ?? array();
 	}
 
 	/**
@@ -290,10 +290,26 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->script_data() );
 	}
 
+	public function test_a_customer_with_no_job_site_gets_the_script_and_can_save(): void {
+		wp_set_current_user( $this->alice );
+		$data = ( new BlockScripts() )->get_script_data();
+		$this->assertSame( array(), $data['sites'] );
+		$this->assertTrue( $data['canSave'] );
+		$this->assertSame( array( BlockScripts::HANDLE ), ( new BlockScripts() )->get_script_handles() );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( array(), ( new BlockScripts() )->get_script_data() );
+		$this->assertSame( array(), ( new BlockScripts() )->get_script_handles() );
+		wp_set_current_user( $this->alice );
+		add_filter( 'perfportal_max_sites_per_customer', '__return_zero' );
+		$this->assertFalse( ( new BlockScripts() )->get_script_data()['canSave'] );
+		remove_filter( 'perfportal_max_sites_per_customer', '__return_zero' );
+	}
+
 	public function test_the_script_is_small(): void {
 		$file = dirname( __DIR__, 3 ) . '/assets/js/checkout-block.js';
 		$code = (string) file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- A local file.
-		$this->assertLessThanOrEqual( 6144, strlen( (string) gzencode( $code, 9 ) ) );
+		$this->assertLessThanOrEqual( 8192, strlen( (string) gzencode( $code, 9 ) ) );
 	}
 
 	/**

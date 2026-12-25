@@ -56,6 +56,16 @@ class SiteExportTest extends PortalPageTestCase {
 		$this->assertSame( SiteCsv::write( array() ), SiteExport::handle( $this->alice, $this->post() )['csv'] );
 	}
 
+	public function test_another_customers_job_site_is_not_exported() {
+		$this->smith();
+		$other = self::factory()->user->create();
+		SiteRepository::insert( $other, array( 'name' => 'Other customer site' ) );
+
+		$csv = (string) SiteExport::handle( $this->alice, $this->post() )['csv'];
+		$this->assertStringNotContainsString( 'Other customer site', $csv );
+		$this->assertCount( 1, SiteCsv::read( $csv )['rows'] );
+	}
+
 	public function test_a_bad_nonce_gives_the_notice_and_no_file() {
 		$this->smith();
 		$result = SiteExport::handle( $this->alice, $this->post( false ) );

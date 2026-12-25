@@ -160,11 +160,11 @@ final class SiteChoice {
 	}
 
 	/**
-	 * Whether the choice is on for this user.
+	 * Whether the choice (and saving a job site, F8) is on for this user: the setting on and the filter allowing.
 	 *
 	 * @param int $user_id User id.
 	 */
-	private static function active_for( int $user_id ): bool {
-		return Settings::checkout() && Settings::enabled_for_user( $user_id );
+	public static function active_for( int $user_id ): bool {
+		return $user_id > 0 && Settings::checkout() && Settings::enabled_for_user( $user_id );
 	}
 }

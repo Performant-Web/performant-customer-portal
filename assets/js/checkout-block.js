@@ -2,11 +2,13 @@
 ( function () {
 	const { registerCheckoutBlock } = window.wc.blocksCheckout;
 	const { getSetting } = window.wc.wcSettings;
-	const { createElement: h, useState } = window.wp.element;
-	const { select, dispatch } = window.wp.data;
+	const { createElement: h, useState, useEffect } = window.wp.element;
+	const { select, dispatch, useSelect } = window.wp.data;
 	const { __ } = window.wp.i18n;
 	const NS = 'performant-portal';
-	const sites = ( getSetting( NS + '_data', {} ) || {} ).sites || [];
+	const data = getSetting( NS + '_data', {} ) || {};
+	const sites = data.sites || [];
+	const canSave = !! data.canSave;
 	// Names and phone are never touched; country goes first, the state list depends on it.
 	const FIELDS = [
 		'country',
@@ -43,16 +45,109 @@
 		dispatch( 'wc/store/cart' ).setShippingAddress( address );
 	}
 
+	// Whether the delivery address exists to be saved: same guards as fillDelivery().
+	function hasDelivery( sel ) {
+		return (
+			sel( 'wc/store/cart' ).getNeedsShipping() &&
+			! sel( 'wc/store/checkout' ).prefersCollection() &&
+			! getSetting( 'forcedBillingAddress', false )
+		);
+	}
+
+	function textField( id, label, value, onInput, required ) {
+		return h(
+			'p',
+			{ key: id },
+			h( 'label', { htmlFor: id }, label ),
+			h( 'input', {
+				id,
+				type: 'text',
+				value,
+				required,
+				maxLength: 100,
+				onChange: ( e ) => onInput( e.target.value ),
+			} )
+		);
+	}
+
+	// F8: "Save this delivery address as a job site"; null clears it.
+	function SaveControl( { show } ) {
+		const [ ticked, setTicked ] = useState( false );
+		const [ name, setName ] = useState( '' );
+		const [ reference, setReference ] = useState( '' );
+		const send = ( on, n, r ) => {
+			const extension = select( 'wc/store/checkout' ).getExtensionData();
+			const current = ( extension && extension[ NS ] ) || {};
+			dispatch( 'wc/store/checkout' ).setExtensionData( NS, {
+				...current,
+				new_site: on ? { name: n, reference: r } : null,
+			} );
+		};
+		const delivery = useSelect( hasDelivery, [] );
+		const visible = show && canSave && delivery;
+		useEffect( () => {
+			send( visible && ticked, name, reference );
+		}, [ visible, ticked, name, reference ] );
+		if ( ! visible ) {
+			return null;
+		}
+		return h(
+			'div',
+			{ className: 'wc-block-components-address-form__perfportal-save' },
+			h(
+				'label',
+				null,
+				h( 'input', {
+					type: 'checkbox',
+					checked: ticked,
+					onChange: ( e ) => setTicked( e.target.checked ),
+				} ),
+				' ',
+				__(
+					'Save this delivery address as a job site',
+					'performant-customer-portal-for-woocommerce'
+				)
+			),
+			ticked &&
+				textField(
+					'perfportal-new-site-name',
+					__(
+						'Job site name',
+						'performant-customer-portal-for-woocommerce'
+					),
+					name,
+					setName,
+					true
+				),
+			ticked &&
+				textField(
+					'perfportal-new-site-reference',
+					__(
+						'Your reference (job or PO number)',
+						'performant-customer-portal-for-woocommerce'
+					),
+					reference,
+					setReference,
+					false
+				)
+		);
+	}
+
 	function JobSite() {
 		const [ value, setValue ] = useState( '0' );
 		const onChange = ( event ) => {
 			const id = parseInt( event.target.value, 10 ) || 0;
 			setValue( String( id ) );
+			const extension = select( 'wc/store/checkout' ).getExtensionData();
 			dispatch( 'wc/store/checkout' ).setExtensionData( NS, {
+				...( ( extension && extension[ NS ] ) || {} ),
 				site_id: id,
 			} );
 			fillDelivery( sites.find( ( s ) => s.id === id ) );
 		};
+		if ( ! sites.length ) {
+			return h( SaveControl, { show: true } );
+		}
 		const options = sites.map( ( s ) =>
 			h( 'option', { key: s.id, value: String( s.id ) }, s.label )
 		);
@@ -105,7 +200,8 @@
 					'Orders for the same job site are grouped in My account → Job sites.',
 					'performant-customer-portal-for-woocommerce'
 				)
-			)
+			),
+			h( SaveControl, { show: value === '0' } )
 		);
 	}
 
@@ -114,6 +210,6 @@
 			name: NS + '/job-site',
 			parent: [ 'woocommerce/checkout-shipping-address-block' ],
 		},
-		component: sites.length ? JobSite : () => null,
+		component: sites.length || canSave ? JobSite : () => null,
 	} );
 } )();

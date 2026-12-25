@@ -7,7 +7,7 @@
 | Slug | `performant-customer-portal-for-woocommerce` (not yet checked; the shorter `performant-customer-portal` was free on WordPress.org when checked 2026-12-06; recheck before submission). The repository is `performant-customer-portal` |
 | Status | draft |
 | Category | store-operations |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-25 |
 | Minimum versions | WordPress 6.8, PHP 8.0, WooCommerce: the current release and the one before it (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-customer-portal.md` (figures of 2026-12-06), rechecked in §4 and §16 |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -86,6 +86,14 @@ The catalog's three most-installed plugins (StoreCustomizer, WP Customer Area, J
 | *SysBasics:* role-based visibility of menu items | v0.1 as a filter that decides which users get job sites; no setting | §9 |
 | *SysBasics:* card layouts and status filters for the Orders and Downloads tabs | not doing: WooCommerce's own Orders tab stays; we add one column | F2 |
 
+**Parity, v0.2** (the rows above marked "later", from the same page copies; each is a new row, and the v0.1 rows are not changed).
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| *Address Book:* save a new address during checkout | **v0.2:** "Save this delivery address as a job site" at checkout, in both checkouts | F8 |
+| *Address Book:* import and export of saved addresses | **v0.2:** CSV export and import of the customer's own job sites, checked whole before anything is added | F9 |
+| *SysBasics:* spending dashboard, as spending per job site | **not in v0.2**, awaiting a decision (it needs a stored order total) | PR description, "Decisions for Mike" |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -129,6 +137,16 @@ The plugin does the whole job-site job for one store, and all of it is free: no 
 - **Delivery dates, delivery slots and shipment tracking.** The job site page shows WooCommerce's order status; tracking numbers are a tracking plugin's job.
 - **Spending totals per job site, saving a new job site during checkout, import and export of job sites, shop staff editing a customer's job sites, a filter by job site in the admin Orders list:** each is "later" in §4 or here; added from support requests.
 - **Billing addresses per job site, and one order shipped to several job sites:** a job site is one delivery place per order.
+
+**In v0.2** (from the "later" list above; each is marked **v0.2**; the same rules apply: free, no account, no outside request, no new dependency, no new kind of personal data):
+
+| Capability | In v0.2 |
+| --- | --- |
+| **v0.2:** saving a new job site during checkout, from the delivery address being used, in the classic checkout and the Checkout block | yes (F8) |
+| **v0.2:** export and import of a customer's own job sites as a CSV file | yes, up to 200 rows and 100 KB per file (F9) |
+| **v0.2:** a filter by job site in the admin Orders list | yes (F10) |
+
+**Later than v0.2, awaiting Mike's decision** (not specified here): spending totals per job site, and shop staff editing a customer's job sites. The first needs an order total stored per link; the second changes Must never 1's wording.
 
 ## 8. User flows and acceptance criteria
 
@@ -323,9 +341,76 @@ The customer's job sites reach the page only inside a portal page: printed in th
 - [ ] Given a network with alice's job sites on two sites, when she is only removed from site A, then her rows on A stay; when she is then deleted from the network, her rows are gone from both A and B.
 - [ ] Given alice with 3 job sites and 250 linked orders, then the export runs in 4 pages (3 job sites; then 100, 100, 50 link rows).
 
+**F8 Save a job site at checkout (v0.2).** Code: `Checkout\SiteSaver` (the check of the new job site, saving it, linking the order); the control is drawn by `Checkout\ClassicField` and by the inner block (`Checkout\BlockScripts`, `assets/js/checkout-classic.js`, `assets/js/checkout-block.js`). Started by a logged-in customer ticking "Save this delivery address as a job site" at checkout. It follows F3's rules for who is offered anything: the setting "Offer job sites at checkout" is on, the shopper is a customer, and `perfportal_enabled_for_user` allows them. One change from F3, for this control only: a customer with **no** active job site now sees the control (and not the select), so a first job site can be saved at the first checkout; guests still see nothing of ours and get no script. Everything else in F3 holds.
+
+*The control:* a checkbox "Save this delivery address as a job site", unticked by default and shown only while "No job site" is chosen (choosing a job site hides it and a posted value is ignored). Ticking it shows "Job site name" (required) and "Your reference (job or PO number)" (optional). It is not shown when the order has no delivery address to save: local pickup, "Force shipping to the customer billing address", or a cart that needs no shipping (§11).
+
+*The check* (before the order exists, in `SiteSaver`, with the fields and caps of F1 and the messages F1 gives for them): the name and reference by `SiteValidator`'s rules; the delivery address as it will be on the order, by the same rules as F1's form (a shipped country, the locale's state and postcode rules); the customer under both caps (§9). Classic: on `woocommerce_after_checkout_validation`, as a checkout error notice. Block: an error from the Store API, as F3's check (§15 question 5). A refusal does not place the order: "This delivery address can't be saved as a job site. <the F1 text for the field>" or, at a cap, "You've reached 200 job sites, so this one can't be saved. Untick “Save this delivery address as a job site”, or remove a job site you no longer use." (the number is the cap in force). The classic post sends `perfportal_save_site` (0 or 1), `perfportal_new_site_name` and `perfportal_new_site_reference`; the Store API request sends the optional object `new_site` (`name`, `reference`) in the extension data `performant-portal`. Any other value is ignored as "not ticked". For a guest, a posted value is ignored and nothing is saved, including a shopper whose account is created during this checkout.
+
+*Saving* (classic `woocommerce_checkout_order_processed`; block `woocommerce_store_api_checkout_update_order_from_request`, once the order exists, in the same step as F3's link): the job site is made from the order's own shipping fields as saved, never from a second read of the request. The insert is `INSERT … SELECT … FROM DUAL WHERE (SELECT COUNT(*) FROM {sites} WHERE customer_id = %d) < %d`, which reports rows inserted exactly (§9). Then the order is linked to it as F3's step 3 writes a link, and `perfportal_site_saved` runs. When the insert reports 0 (the cap was reached since the check) or the order's customer is not the customer, the order is placed with no new job site and no link, and a private order note says "Job site not saved: the job site limit was reached." or "Job site not saved: the order belongs to another customer." The order, its addresses, items, taxes and totals are never changed (Must never 5). A retry of the same order (classic order awaiting payment, Store API draft) with the control still ticked finds the job site the first try made, as the same name linked to this order, and reuses it: no second job site, no refusal for a duplicate name. A retry with the control unticked or a job site chosen follows F3's rules for the link and leaves the job site already saved in place (the customer can archive or remove it in My Account).
+
+*States:* empty: not ticked, nothing changes. Error: the refusals above, with the entered values kept by the checkout. Permission: guest, setting off, the filter refusing, or another customer's order: nothing is saved and no control is drawn.
+- [ ] Given alice with no job site on the classic checkout, then she sees the "Save this delivery address as a job site" control and no select; a guest sees nothing of ours.
+- [ ] Given alice ticks it with name "Lake house", reference "J-200" and delivers to 5 Shore Rd, Kingston, ON, K7L 1A1, CA, when she places the order, then one active job site "Lake house" with that address exists for her, the order is linked to it, the order's addresses and totals equal those of the same cart without the box ticked, and My Account → Job sites lists it with Orders 1.
+- [ ] Given the same in the Checkout block, then the same result, and the billing address is as it was.
+- [ ] Given she ticks it with no name, or a name she already has on an active job site, then the order is not placed and the error is shown; given an address the F1 form would refuse (a country the store doesn't ship to), then the order is not placed and the error is shown.
+- [ ] Given alice has 200 job sites, then the cap message is shown and the order is not placed; given the cap is reached between the check and the insert (the lab adds one in the hook before ours), then the order is placed with no new job site and no link, and the note "Job site not saved: the job site limit was reached." is added.
+- [ ] Given a payment that fails with the box ticked and a retry of the same order, then exactly one new job site exists and the order has one link to it; given the retry with the box unticked, then the job site stays and the link follows F3.
+- [ ] Given local pickup, "Force shipping to the customer billing address" or a cart that needs no shipping, then no control is drawn and a forged post with the box ticked saves nothing.
+- [ ] Given a forged request with `new_site` for a guest, with the setting off, or with a job site also chosen, then nothing is saved.
+
+**F9 Export and import job sites (v0.2).** Code: `Account\SiteExport` (the download), `Account\SiteImport` (the form, the check, the insert), `SiteCsv` (reads and writes the file format); template `templates/myaccount/job-site-import.php`. Started by the customer on My Account → Job sites: "Export job sites" and "Import job sites" sit beside "Add a job site". Both work on the logged-in customer's own job sites only. Nothing leaves the site: the export is a download to the customer's own browser, and an imported file is read from PHP's upload temp file and never stored (no copy in the uploads folder, the database or an option).
+
+*The file:* UTF-8 CSV, comma-separated, a header row, columns in this order: `name`, `reference`, `company`, `address_1`, `address_2`, `city`, `state`, `postcode`, `country`, `status`. Spreadsheet-safe: on export, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`; on import that one leading `'` is removed again only when the next character is one of those.
+
+*Export:* a POST to the endpoint's own address (`perfportal_action` = `export`, nonce action `perfportal_site`), handled on `template_redirect` before any output through `SiteRepository` for the customer (all statuses; at most 200 rows). The response is `text/csv; charset=utf-8` with `Content-Disposition: attachment; filename="job-sites.csv"`, the no-cache headers and `DONOTCACHEPAGE` (Must never 2). With no job sites it returns the header row only. The export carries no id, customer id or order data.
+
+*Import:* the page `job-sites/import/` (a 404 for a user the filter refuses, as F1) has a file field and "Import job sites". The POST (`perfportal_action` = `import`, nonce action `perfportal_site`, multipart) handled on `template_redirect` before any output, then a redirect with a WooCommerce notice. The check runs on the whole file first and **nothing is added unless every row passes**:
+1. The upload must be a real upload (`is_uploaded_file()`), 100 KB or less, named `*.csv`, valid UTF-8 (a leading byte-order mark is dropped), with a header row naming at least `name`, `address_1`, `city` and `country`. Unknown columns are ignored; `status` and any `id` column are ignored (an imported job site is always a new `active` one; nothing existing is updated or overwritten).
+2. At most 200 data rows, and the customer's count plus the rows must not pass the cap of 200 (F1's caps).
+3. Each row goes through `SiteValidator` with the rules and messages of F1, the country locale included. A name that matches an active job site of the customer, or an earlier row of the file (case-insensitive), is refused as F1 refuses a duplicate.
+4. When any row fails, nothing is added and the page shows up to 20 errors as "Row <n>: <F1's text for the field>", then "and <k> more" when there are more.
+5. When all pass, the rows are added with one multi-row `INSERT` after one count read just before it, then `perfportal_site_saved` runs once per job site, and the notice says "<n> job sites imported."
+
+| State | Shown |
+| --- | --- |
+| no file chosen, or an upload error | "Choose a CSV file to import." / "The file couldn't be uploaded. Please try again." |
+| not CSV, over 100 KB, not UTF-8, or a missing required column | "This file can't be imported. Use a CSV exported from this page, up to 100 KB, with the columns name, address_1, city and country." |
+| over 200 rows, or over the cap | "A file can have at most 200 rows." / "You can add <n> more job sites; this file has <m>." |
+| the store has 100,000 job sites | as F1: "Job sites can't be added right now. Please contact the store." |
+| logged out | WooCommerce's login form, nothing of ours |
+| a bad nonce | "This page has expired. Please try again." |
+- [ ] Given alice with three job sites (one archived), when she exports, then the file has a header and three rows with every field and the status, and no id; a job site named `=1+1` is exported as `'=1+1`.
+- [ ] Given alice's export re-imported by bob, then bob has three new active job sites with the same addresses, alice's are unchanged, and the archived one comes in as active.
+- [ ] Given a file with one bad row (a country the store doesn't ship to) among five, then nothing is added and the page shows "Row 4: Choose a country the store delivers to."
+- [ ] Given a file of 201 rows, or 150 rows for a customer with 100 job sites, or 101 KB, or a name used twice in the file, then nothing is added and the matching text is shown.
+- [ ] Given a logged-out visitor, or bob posting `export`, then the visitor sees the login form and bob's file holds only his own job sites; a post with a bad nonce changes nothing.
+- [ ] Given a name with quotes, a comma, a line break and an emoji, then it survives an export and an import byte for byte, and is escaped in every view.
+- [ ] Given an import, then no file of it exists in the uploads folder, the database or the event log afterwards.
+
+**F10 Filter the Orders list by job site (v0.2).** Code: `Admin\OrdersFilter`; the meta box link is added by `Admin\OrderScreen` (F4). Started by shop staff (`edit_shop_orders`) on WooCommerce → Orders, on the HPOS and the posts screens.
+
+*The filter:* a text box "Job site" beside the list's other filters, taking a job site's name or reference, or its id written `#<id>` (read from the request as `perfportal_site`, only for shop staff). Text is matched as a prefix of the name or of the reference (`LIKE 'text%'` with `$wpdb->esc_like()`), across all customers, and resolves to at most 20 job sites in one query; the orders shown are those linked to any of them (a join on the links table added to the list's own query, so the list stays paginated by WooCommerce). A chip "Job site: <label> ✕" shows what is applied. The order screen's meta box (F4) gets a link "Show this job site's orders" to the list with `perfportal_site=#<id>`. Nothing is written; no personal data is added to any response beyond what the list already shows staff.
+
+| State | Shown |
+| --- | --- |
+| no filter | the list as in v0.1; +0 queries of ours beyond F4's column |
+| the text matches no job site | an empty list and "No job site matches “<text>”." |
+| the text matches more than 20 job sites | an empty list and "More than 20 job sites match “<text>”. Type more of the name." |
+| a user without `edit_shop_orders`, a customer or a visitor | WooCommerce's own refusal of the screen; the parameter does nothing anywhere else |
+| our tables are missing | the filter box isn't shown |
+- [ ] Given sam types "Smith" with alice's "Smith residence" (two orders) and bob's "Smithfield yard" (one order), then the list shows the three orders, and "Smith res" shows alice's two.
+- [ ] Given `perfportal_site=#7`, then only job site 7's orders show, on HPOS on and off, with 20 per page and paging that keeps the filter.
+- [ ] Given a job site with a trashed order, then it shows under the Trash view only, and a link whose customer doesn't match the order's customer shows nothing for it (the three-way check, §9).
+- [ ] Given text matching no job site, or more than 20, then the empty list and the matching text are shown.
+- [ ] Given a customer or a logged-out visitor sending `perfportal_site` to any page, then nothing of ours is run and no job site data is returned.
+
+**v0.2 build order.** Milestone 6: `SiteCsv`, `Account\SiteExport`, `Account\SiteImport` (F9). Milestone 7: `Checkout\SiteSaver` and the control in `Checkout\ClassicField` (F8, classic), then the block's part (F8, block; §15 question 5 is settled here). Milestone 8: `Admin\OrdersFilter` (F10; §15 question 6). v0.2 issues do not wait for the v0.1 release (Mike, 2026-12-25). v0.2 is done when every F8 to F10 box is ticked.
+
 ## 9. Design
 
 - **Components** (22, one job each; CORE excluded): `Lifecycle` (activation, table creation and verification, migrations, deactivation, uninstall, privacy-policy text), `SiteRepository` (the only code that reads or writes job sites; every front-end method takes the customer id and puts it in the query), `SiteValidator` (fields, locale rules, caps), `OrderLinks` (the link table: write, delete, counts, the three-way check), `OrderLinkUpkeep` (the WooCommerce order hooks that keep each link's status and date current, on both order storages), `Account\Endpoint` (query var, menu item, routing by endpoint value), `Account\SitesPage` (the list and the forms), `Account\SiteForms` (the POST actions), `Account\SiteOrdersPage` (the job site page), `Account\OrderDisplay` (the Orders column and the view-order line), `Checkout\SiteChoice` (the job sites offered, the check, the link), `Checkout\ClassicField` (the classic select and its script), `Checkout\BlockIntegration` (the inner block, its script data and the Store API schema), `Admin\OrderScreen` (meta box, list column, customer-changed rule), `Emails\EmailLine`, `Privacy` (exporter, eraser, deleted users), `Http\NoCache` (headers and `DONOTCACHEPAGE` on portal pages), `Admin\Screen` (the one screen, its forms and the repair actions), `Admin\ScreenView` (prints the screen's parts), `Status` (header, Site Health, diagnostics content), `Jobs\RepairJob` (the link repair), `Cli`.
+- **Components added in v0.2** (5 more, making 27): `Checkout\SiteSaver` (the check, insert and link of a job site saved at checkout), `SiteCsv` (reads and writes the CSV format and its spreadsheet-safe escaping), `Account\SiteExport` (the download), `Account\SiteImport` (the form, the whole-file check, the insert), `Admin\OrdersFilter` (the Orders list filter). No new table, option, setting, REST route, script file or Composer or npm dependency; the two checkout scripts grow (§10). v0.2 adds one template, `templates/myaccount/job-site-import.php`, overridable as the others are. One `INSERT … SELECT … FROM DUAL WHERE (SELECT COUNT(*) …) < %d` reports rows inserted exactly, so F8 may decide from it; F9's multi-row insert follows one count read just before it.
 - **CORE:** C1 (with the HPOS and block-checkout declarations), C2, C3, C5 (the link repair only), C6, C8, C12, C13. No outside calls (C7 unused), no REST routes of our own (C4 unused).
 - **Writes and affected rows.** MySQL reports changed rows, not matched rows, for `UPDATE` and for `INSERT … ON DUPLICATE KEY UPDATE`, and WordPress's database connection does not ask for matched rows. So no decision is taken from those counts: each write is preceded by the scoped read that decides it. A `DELETE` reports rows deleted exactly, and two places use that (F1 remove, F4 customer changed).
 - **Templates** (STANDARDS N7: a public API): `templates/myaccount/job-sites.php`, `job-site-form.php`, `job-site.php`, loaded with `wc_get_template()` so a theme can override them in `<theme>/performant-customer-portal/myaccount/`. Templates receive data that is already scoped to the customer; they never query.
@@ -356,6 +441,10 @@ Table `{prefix}perfportal_order_sites`: `order_id` BIGINT UNSIGNED primary key; 
 | `POST` the order screen (F4) | shop staff (`edit_shop_orders`) | sets or changes the link | another customer's job site: the F4 error |
 | `POST admin-post.php?action=perfportal_settings` (F6) | `manage_woocommerce` | saves the settings and "Keep data" | 403 without the capability or nonce; a used slug: the red line's text |
 | `POST admin-post.php?action=perfportal_repair`, `…=perfportal_repair_cancel` (F6) | `manage_woocommerce` | starts or cancels the link repair | 403 without the capability or nonce; a second start while one runs: "A repair is already running." |
+| `GET` My Account `job-sites/import/` (F9, v0.2) | the customer | the import form | logged out: WooCommerce's login form; a user the filter refuses: 404 |
+| `POST` My Account `job-sites/`, `perfportal_action` = `export` or `import` (F9, v0.2) | the customer | downloads or adds the customer's own job sites | bad nonce: the expired-page notice; logged out: login form, nothing changes; a bad file: the F9 text, nothing added |
+| `POST` classic checkout with `perfportal_save_site`, `POST /wc/store/v1/checkout` with `extensions.performant-portal.new_site` (F8, v0.2) | the customer placing the order | saves a job site from the delivery address and links the order | invalid fields or a cap: the F8 error, order not placed; a guest's value, or one with a job site chosen: ignored |
+| `GET` the admin Orders list with `perfportal_site` (F10, v0.2) | shop staff (`edit_shop_orders`) | filters the list | WooCommerce's refusal of the screen; the parameter is ignored everywhere else |
 
 - **Hooks for developers** (public API). Filters: `perfportal_enabled_for_user( bool $enabled, WP_User $user )` (default true for every logged-in user); `perfportal_max_sites_per_customer` (200); `perfportal_max_sites` (100,000); `perfportal_site_label( string $label, array $site, string $context )`, where `$context` is `checkout` (default "<name> — <reference>, <city>"), `orders` (the Orders-tab column and the admin Orders-list column, default "<name>"), `view-order` and `email` (default "<name> (<reference>)"), or `admin` (the meta box options, default "<name>", with " (archived)" when archived). Function: `perfportal_get_order_site( int $order_id ): ?array` (the job site of an order, for invoices and exports; returns null unless the three-way check passes for the order's own customer; a link whose job site row is gone counts as no link). Filter `perfportal_repair_batch_secs` (20): the seconds a link-repair batch may run before it stops and leaves the rest for the next batch. Actions: `perfportal_site_saved( int $site_id, int $customer_id )`, `perfportal_order_linked( int $order_id, int $site_id )`.
 - **Admin UI.** One submenu, WooCommerce → Customer Portal (STANDARDS N2), plus the order screen's meta box and the Orders list column. No dashboard widget, no admin-bar item, no notice outside our screen and the order screen.
@@ -377,6 +466,9 @@ Table `{prefix}perfportal_order_sites`: `order_id` BIGINT UNSIGNED primary key; 
 | `src/Jobs/RepairJob.php` | F6, §14 (activation) | administrator, shop manager, shell user |
 | `src/Cli.php` | F6 | shell user |
 | `src/Lifecycle.php` | §14 | administrator, network administrator |
+| `src/Checkout/SiteSaver.php` (v0.2) | F8 | customer, guest |
+| `src/SiteCsv.php`, `src/Account/SiteExport.php`, `src/Account/SiteImport.php`, `templates/myaccount/job-site-import.php` (v0.2) | F9 | customer, another customer, logged-out visitor |
+| `src/Admin/OrdersFilter.php` (v0.2) | F10 | shop manager, customer and visitor (refused) |
 
 ## 10. Performance budget
 
@@ -398,6 +490,11 @@ A query counts as "ours" when any frame of its stack is in `Performant\CustomerP
 | Admin order screen; admin Orders list | +2 queries; +1 per listed order | a test |
 | Our screen | 6 queries of ours or fewer; under 300 ms on the large fixture (nightly) | a test |
 | Autoloaded options | the two autoloaded values together under 500 bytes with every field at its maximum length | autoload test (STANDARDS §4.3) |
+| **v0.2:** checkout page, a logged-in customer with the setting on | +1 query (unchanged); the control now also loads for a customer with no job site, so `checkout-classic.js` 3 KB or less, or `checkout-block.js` 8 KB or less, gzipped; a guest: +0, no markup, data or script of ours | a test; the build's size check |
+| **v0.2:** placing an order with "Save this delivery address" ticked, per submission | +4 queries of ours beyond F3's (the cap and name read, the insert, then the link as F3); unticked: +0 | a test on the classic post and the Store API request |
+| **v0.2:** export | 2 queries of ours or fewer (the customer's job sites, at most 200); no script or style | a test with 200 job sites |
+| **v0.2:** import | at most 200 rows and 100 KB per file, read in memory; 3 queries of ours or fewer (the count, the customer's active names, one multi-row insert); no script or style | a test with a 200-row file |
+| **v0.2:** admin Orders list with the filter in use | +1 query of ours (the job sites matched, 20 at most); the join is part of WooCommerce's own list query; without the filter +0 | a test with the large product fixture's 1,000 job sites and 20,000 orders |
 
 ## 11. Compatibility
 
@@ -409,6 +506,7 @@ A query counts as "ours" when any frame of its stack is in `Performant\CustomerP
 - **Page caches:** every portal page is sent with no-cache headers and `DONOTCACHEPAGE`, in addition to WooCommerce's own advice to exclude My Account and checkout. Tested with the lab's naive page cache (§12), and with LiteSpeed Cache and WP Super Cache with page caching on in the nightly conflict run.
 - **My Account:** works with the `[woocommerce_my_account]` page in a block theme and a classic theme (Storefront), and alongside a My Account editor (SysBasics Customize My Account, nightly conflict run): our menu item is an ordinary WooCommerce item those plugins can move or hide.
 - Runs alongside the factory conflict set for WooCommerce products.
+- **v0.2:** the saved job site (F8) is made from the order's own shipping fields, so it works the same with every gateway and with taxes on or off, and is tested with HPOS on and off, the Checkout block and the shortcode, and with local pickup, forced billing and a no-shipping cart (no control, nothing saved). The Orders list filter (F10) is tested on the HPOS and the posts screens. Import and export (F9) need no PHP extension beyond what WordPress requires.
 - **Multisite:** supported, each site with its own job sites and tables. Network activation creates the tables on `wp_initialize_site` for new sites; for a site that existed before, `Lifecycle` creates them on the first admin request of any kind on that site (an `admin_init` check of the autoloaded `perfportal_db_version`, +0 queries) or WP-CLI command of ours. `perfportal_db_version` is set only after the tables are created and verified. The front end treats a missing `perfportal_db_version` as "tables missing" without a query. Until then that site's front end shows the "not available" state and the checkout offers nothing; it never errors. Tables are dropped on `wp_uninitialize_site`; network uninstall walks the sites 100 at a time and follows each site's own "Keep data". Deleting a user from the network removes their rows on every site (F7). Network deactivation flushes rewrite rules on the current site only; on the other sites `job-sites/` keeps answering with WooCommerce's My Account dashboard (nothing of ours runs and no data is shown) until that site's rewrite rules are next flushed, for example by saving its Permalinks screen.
 - Translations: every string translatable; RTL-safe (we add no CSS).
 
@@ -430,6 +528,10 @@ A query counts as "ours" when any frame of its stack is in `Performant\CustomerP
 | Order screen meta box for alice's order | — | — (no admin access) | offers alice's job sites only; bob's id refused | — |
 | Our screen and settings | refused, nothing changes | refused (403 or WooCommerce's redirect away from wp-admin) | allowed | refused, as bob |
 | Naive page cache: alice loads a portal page, then the column's user loads the same URL | gets the login form | gets his own page | gets his own page | — |
+| **v0.2:** `job-sites/import/` and `POST` export, import | login form, nothing changes | his own job sites only; alice's untouched | his own only | hers, as F9 says |
+| **v0.2:** classic and Store API checkout with `new_site` | ignored, nothing saved | saves to bob only, never to alice | saves to sam only | saves to alice |
+| **v0.2:** the Orders list with `perfportal_site` | WooCommerce's refusal; nothing of ours runs | refused, as visitor | filters | refused, as bob |
+| **v0.2:** the export response through the naive page cache | gets the login form | gets his own file | gets his own file | — |
 
 | Pain # / flow # | Test (type, file) | Passes when |
 | --- | --- | --- |
@@ -451,6 +553,10 @@ A query counts as "ours" when any frame of its stack is in `Performant\CustomerP
 | F6 | PHPUnit `CliTest`; Playwright `screen.spec`, `permissions.spec` | the status table; 403 answers; exit codes |
 | F7 | PHPUnit `PrivacyTest` | every F7 criterion |
 | §14 | the upgrade and uninstall suites (CORE C12, C14) | the leftover scan is empty after uninstall: no table, option or event-log row of ours |
+| **v0.2:** F8 | PHPUnit `SiteSaverTest`; Playwright `checkout-save-site.spec` in both checkouts | every F8 criterion; the order's addresses, items, taxes and totals equal the same cart without the box ticked |
+| **v0.2:** F9 | PHPUnit `SiteCsvTest`, `SiteExportTest`, `SiteImportTest`; Playwright `job-sites-import-export.spec`, `a11y.spec` (the import page) | every F9 criterion; a round trip is byte for byte; no stored copy of an uploaded file; the formula-escape cases pass |
+| **v0.2:** F10 | PHPUnit `OrdersFilterTest` on both order storages; Playwright `orders-filter.spec` | every F10 criterion; the large fixture's budget in §10 |
+| **v0.2:** Must never 1, 2, 5, 6, 7 | the access matrix's v0.2 rows; `NoCacheTest` for export and import; the request log; `SiteImportTest` at the caps | the export and import answer only for their own customer, with `no-store`, `private` and `DONOTCACHEPAGE`; no outbound request; every list and file at its cap |
 
 Edge cases to test, each with its expected result: a job site name with quotes, an ampersand and an emoji (saved, escaped in every view and email); a customer who changes the store's shipping countries so a job site's country is no longer shipped to (the job site is listed and its orders shown; it is not offered at checkout, and editing it asks for a country again); two browser tabs where one archives the job site the other then chooses at checkout (the F3 error); a job site removed in one tab while its edit form is open in another ("Job site not found." on save); the endpoint slug changed while a customer has a job site page open (the old address answers 404 after the flush; the menu link is the new one); a refund on a linked order (it stays linked; refunds are not orders in the list); "Order again" on a linked order (the new order has no job site until chosen); a user switched with a user-switching plugin (they see the switched-to user's job sites only); WooCommerce deactivated while our plugin is active (the Plugins-screen notice; no fatal); a customer with 200 job sites at checkout (the select has 200 options plus "No job site"); a theme override of `job-sites.php` (used; still receives only the customer's data).
 
@@ -479,6 +585,16 @@ Edge cases to test, each with its expected result: a job site name with quotes, 
 | Download links | none: v0.1 stores and serves no files |
 | Page caches | Must never 2 (`Http\NoCache`) |
 
+- **v0.2 routes and their checks** (Must never 1):
+
+| Route | Check |
+| --- | --- |
+| Export | the customer from the session; `SiteRepository` reads the customer's own rows; nonce; no-cache headers; no id of any kind in the file |
+| Import page and POST | the customer from the session; nonce; every row inserted with `customer_id` set from the session, never from the file; a column named `customer_id` or `id` is ignored |
+| Save at checkout | a logged-in customer only; the job site is made for the order's customer after the F3 customer check; the fields come from the order's saved shipping fields |
+| Orders list filter | `edit_shop_orders`; the text is matched with `$wpdb->prepare()` and `esc_like()`; output escaped; the three-way check applies to what the list shows |
+
+- **v0.2 data:** no new kind of personal data, no new table or option, and no new outside request. The export is the customer's own job sites sent to their own browser; an imported file is read from PHP's temp upload and never stored. The suggested privacy-policy text gains one sentence: "Customers can export their job sites as a file and import such a file." Exporter and eraser (F7) cover job sites made by F8 and F9 as any other.
 - **Security beyond STANDARDS §3:** ids from the request are integers (`absint`) and never used without the customer condition; every output is escaped late, the email line included; the slug setting is checked against WooCommerce's endpoints before it is saved; job site text never reaches a query except through `$wpdb->prepare()`.
 
 ## 14. Install, upgrade, deactivate, uninstall
@@ -488,6 +604,7 @@ Edge cases to test, each with its expected result: a job site name with quotes, 
 - **Deactivate:** removes our query var and flushes rewrite rules once; keeps every table and option. My Account, the checkout and the order screens are exactly as WooCommerce draws them; links to `job-sites/` answer 404 until it is active again.
 - **Uninstall:** drops both tables and deletes every option and event-log row of ours. With "Keep data" ticked, the two tables, the event log, `perfportal_db_version`, `perfportal_settings` and `perfportal_keep_data` stay, so a later install migrates the kept tables from their own version. Order notes we added stay: they are part of each order's history.
 - **Multisite:** as §11.
+- **v0.2:** no migration and no change to `perfportal_db_version`: v0.2 adds no table, column or option, so upgrading from v0.1 is a plain file update, and downgrading to v0.1 leaves every job site as it was (those saved by F8 or imported by F9 are ordinary job sites). Uninstall is unchanged.
 
 ## 15. Open questions
 
@@ -498,6 +615,10 @@ Edge cases to test, each with its expected result: a job site name with quotes, 
    *Recorded (server side):* `woocommerce_store_api_checkout_update_order_from_request` runs inside the checkout route's `update_order_from_request()`, which the route catches, so a `RouteException( 'perfportal_site', <text>, 400 )` thrown from the hook refuses the order with a 400 and our text, and nothing is placed.
 3. **How the job sites reach the block script:** WooCommerce Blocks' script-data registry or an inline object printed with the integration's script, either way only for a logged-in customer and only on a response with no-cache headers. *The developer, in milestone 3.* *Recorded:* the integration's `get_script_data()` (the registry, read in JS with `getSetting( 'performant-portal_data' )`): `sites`, each with `id`, `label` and the seven address fields; empty for a guest, with the setting off or a customer without job sites, and then the script is not loaded.
 4. **Emails built with WooCommerce's block email editor:** whether output on `woocommerce_email_order_meta` appears in them. If not, the F5 line uses the editor's documented extension point. *Answered in milestone 4: yes. WooCommerce 11.4.1's block email template, `templates/emails/block/general-block-email.php` (line 148), calls `do_action( 'woocommerce_email_order_meta', $order, $sent_to_admin, $plain_text, $email )`, so the F5 line appears in block-editor emails with no second extension point.*
+
+5. **v0.2, the Checkout block's new-job-site data:** whether the Store API extension schema registered with `ExtendSchema::register_endpoint_data` accepts one optional object `new_site` with two string properties next to `site_id`, how `setExtensionData` sends an object, and whether the inner block can be drawn for a customer who has no job site yet (F8) within the 8 KB budget. *The developer, in milestone 7, recorded here.*
+6. **v0.2, the Orders list filter hooks:** the names to confirm in the WooCommerce source the plugin is tested against, for the filter box and for adding the join to the list's query on the HPOS screen and on the posts screen (`woocommerce_order_list_table_restrict_manage_orders`, `restrict_manage_posts`, `woocommerce_orders_table_query_clauses`, `posts_clauses` or their current names), and how the list keeps an extra query argument across its paging links. *The developer, in milestone 8.*
+7. **v0.2, spreadsheets:** whether the `'` guard in F9's file is the right escape for the spreadsheet programs customers use; it is chosen to stop a cell being read as a formula, and nothing about particular programs is claimed here. *Tested with the formula cases in `SiteCsvTest`; the owner may change the guard.*
 
 ## 16. Sources
 

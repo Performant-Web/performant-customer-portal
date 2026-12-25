@@ -239,6 +239,21 @@ trait CheckoutLab {
 	 * @param string[] $options  `other_billing` ("Use same address for billing" unticked), `pickup` (local pickup chosen).
 	 */
 	private function place_block( int $site_id, array $products, array $options = array() ): \WC_Order {
+		$response = $this->block_response( $site_id, $products, $options );
+		$data     = json_decode( (string) wp_json_encode( $response->get_data() ), true );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $data ) );
+		return wc_get_order( (int) $data['order_id'] );
+	}
+
+	/**
+	 * Send the Store API checkout request and return the response.
+	 *
+	 * @param int                 $site_id  The job site sent, 0 for none.
+	 * @param int[]               $products Cart contents.
+	 * @param string[]            $options  As place_block().
+	 * @param array<string,mixed> $extra    More of our extension data, such as `new_site`.
+	 */
+	private function block_response( int $site_id, array $products, array $options = array(), array $extra = array() ): \WP_REST_Response {
 		global $wp_rest_server;
 		wp_set_current_user( $this->alice );
 		$this->fill_cart( $products );
@@ -262,13 +277,10 @@ trait CheckoutLab {
 				'billing_address'  => $billing,
 				'shipping_address' => $shipping,
 				'payment_method'   => 'cheque',
-				'extensions'       => array( BlockIntegration::NAMESPACE_ID => array( 'site_id' => $site_id ) ),
+				'extensions'       => array( BlockIntegration::NAMESPACE_ID => array( 'site_id' => $site_id ) + $extra ),
 			)
 		);
-		$response = rest_do_request( $request );
-		$data     = json_decode( (string) wp_json_encode( $response->get_data() ), true );
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $data ) );
-		return wc_get_order( (int) $data['order_id'] );
+		return rest_do_request( $request );
 	}
 
 	/**

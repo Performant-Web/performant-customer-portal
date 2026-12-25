@@ -237,8 +237,26 @@ class AccessMatrixTest extends PortalPageTestCase {
 				'perfportal_nonce'  => wp_create_nonce( SitesPage::NONCE ),
 			)
 		);
-		$this->assertSame( SiteCsv::write( SiteRepository::all_for_customer( $id ) ), $result['csv'] );
-		$this->assertCount( count( SiteRepository::all_for_customer( $id ) ), SiteCsv::read( (string) $result['csv'] )['rows'] );
+
+		$names = array_column( SiteCsv::read( (string) $result['csv'] )['rows'], 'name' );
+		sort( $names );
+		$this->assertSame( $this->expected_export_names( $who ), $names, "$who's export holds other job sites" );
+	}
+
+	/**
+	 * The job site names each column's export must hold, sorted: fixed in PortalFixture, not read back from the
+	 * repository, so a leak across customers makes this fail.
+	 *
+	 * @param string $who Column.
+	 * @return array<int,string>
+	 */
+	private function expected_export_names( string $who ): array {
+		$names = array(
+			'alice' => array( 'Lake house', 'Old job', 'Smith residence' ),
+			'bob'   => array( 'Bob depot', 'Bob yard' ),
+			'sam'   => array( 'Sam shed' ),
+		);
+		return $names[ $who ];
 	}
 
 	/**

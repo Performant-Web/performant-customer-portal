@@ -83,12 +83,12 @@ $perfportal_list_url = $perfportal_archived ? Endpoint::url( '', array( 'view' =
 					$perfportal_action = $perfportal_archived ? 'restore' : 'archive';
 					?>
 					<tr class="woocommerce-orders-table__row">
-						<th class="woocommerce-orders-table__cell" scope="row" data-title="<?php esc_attr_e( 'Job site', 'performant-customer-portal-for-woocommerce' ); ?>">
+						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Job site', 'performant-customer-portal-for-woocommerce' ); ?>">
 							<a href="<?php echo esc_url( Endpoint::url( $perfportal_id . '/' ) ); ?>"><?php echo esc_html( (string) $perfportal_site['name'] ); ?></a>
 							<?php if ( '' !== (string) $perfportal_site['reference'] ) : ?>
 								<br><small><?php echo esc_html( (string) $perfportal_site['reference'] ); ?></small>
 							<?php endif; ?>
-						</th>
+						</td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Address', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo esc_html( $perfportal_where ); ?></td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Orders', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo esc_html( number_format_i18n( $perfportal_count['orders'] ) ); ?></td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Open', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo esc_html( number_format_i18n( $perfportal_count['open'] ) ); ?></td>

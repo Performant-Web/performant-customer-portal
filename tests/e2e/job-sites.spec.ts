@@ -1,5 +1,8 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { submitLoginForm } from './utils/login';
+import { clearPortal, portalContext, seedPortal } from './utils/portal-lab';
+import { setPluginStatus } from './utils/main-flow';
+import { wpCli } from './utils/debug-log';
 
 const PLUGIN = 'performant-customer-portal-for-woocommerce/performant-customer-portal-for-woocommerce';
 
@@ -54,5 +57,29 @@ test.describe( 'Job sites', () => {
 		await page.locator( 'tr', { hasText: 'Smith residence' } ).getByRole( 'button', { name: 'Restore' } ).click();
 		await expect( page.getByText( 'Job site restored.' ) ).toBeVisible();
 		await context.close();
+	} );
+
+	// #123: themes whose responsive table CSS hides `tbody th` dropped the job site name from each card on phones.
+	test.describe( 'at 390 px', () => {
+		test.beforeAll( async ( { requestUtils } ) => {
+			await setPluginStatus( requestUtils, 'active' );
+			wpCli( 'rewrite flush' );
+			seedPortal();
+		} );
+
+		test.afterAll( () => clearPortal() );
+
+		test( 'each job site card shows its name', async ( { browser } ) => {
+			const context = await portalContext( browser, 'alice' );
+			const page = await context.newPage();
+			await page.setViewportSize( { width: 390, height: 844 } );
+			await page.goto( '/my-account/job-sites/' );
+			for ( const name of [ 'Smith residence', 'Lake house' ] ) {
+				const row = page.locator( 'tbody tr', { hasText: name } );
+				await expect( row ).toHaveCount( 1 );
+				await expect( row.getByRole( 'link', { name } ) ).toBeVisible();
+			}
+			await context.close();
+		} );
 	} );
 } );

@@ -90,9 +90,9 @@ if ( '' !== $notice ) {
 			<tbody>
 				<?php foreach ( $orders as $perfportal_order ) : ?>
 					<tr class="woocommerce-orders-table__row order">
-						<th class="woocommerce-orders-table__cell" scope="row" data-title="<?php esc_attr_e( 'Order', 'performant-customer-portal-for-woocommerce' ); ?>">
+						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Order', 'performant-customer-portal-for-woocommerce' ); ?>">
 							<a href="<?php echo esc_url( $perfportal_order['url'] ); ?>"><?php echo esc_html( $perfportal_order['number'] ); ?></a>
-						</th>
+						</td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Date', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo esc_html( $perfportal_order['date'] ); ?></td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Status', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo esc_html( $perfportal_order['status'] ); ?></td>
 						<td class="woocommerce-orders-table__cell" data-title="<?php esc_attr_e( 'Total', 'performant-customer-portal-for-woocommerce' ); ?>"><?php echo wp_kses_post( $perfportal_order['total'] ); ?></td>

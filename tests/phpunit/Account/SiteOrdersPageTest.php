@@ -108,6 +108,25 @@ class SiteOrdersPageTest extends PortalPageTestCase {
 		$this->assertStringNotContainsString( 'value="remove"', $html );
 	}
 
+	/**
+	 * Themes whose responsive table CSS hides `tbody th` dropped the order number on phones (#123).
+	 */
+	public function test_first_cell_is_a_labelled_td_with_the_order_number() {
+		$site  = $this->smith();
+		$order = $this->linked( $site, $this->alice, 'processing', '2026-01-01 10:00:00' );
+		$dom   = new \DOMDocument();
+		libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8"?>' . $this->page_html( $site ) );
+		libxml_clear_errors();
+		$xpath = new \DOMXPath( $dom );
+		$this->assertSame( 0, $xpath->query( '//tbody//th' )->length );
+		$this->assertSame( 1, $xpath->query( '//tbody/tr' )->length );
+		$links = $xpath->query( '//tbody/tr/*[1][self::td][@class="woocommerce-orders-table__cell"][@data-title="Order"]/*[1][self::a]' );
+		$this->assertSame( 1, $links->length );
+		$this->assertSame( '#' . $order->get_id(), trim( $xpath->evaluate( 'string(.)', $links->item( 0 ) ) ) );
+		$this->assertSame( $order->get_view_order_url(), $links->item( 0 )->getAttribute( 'href' ) );
+	}
+
 	public function test_pages_of_twenty() {
 		$site = $this->smith();
 		for ( $i = 1; $i <= 45; $i++ ) {

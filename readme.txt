@@ -40,6 +40,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 * Order emails can show the job site, when "Show the job site in order emails" is on: one line in HTML and plain text, for the customer and the store.
 * Privacy: personal data export and erasure for job sites and their order links, and suggested privacy-policy text.
 * Privacy: a deleted user's job sites and order links are removed, on one site, or on every site when the user is deleted from a network.
+* On phones, the Job sites list shows each job site's name, and a job site's orders table each order number, in themes whose table styles hid a row's first cell.
 * Pages that show a customer's job sites send no-cache headers and define DONOTCACHEPAGE, so page caches do not keep them.
 * My Account > Job sites lists the customer's job sites (20 per page, with order counts), their archived job sites, the add and edit forms in WooCommerce's address form markup, and each job site's page with Edit, Archive or Restore, and Remove. The templates can be overridden in the theme's performant-customer-portal/myaccount/ folder.
 * Copy diagnostics at the foot of WooCommerce > Customer Portal, and the same fields in Site Health > Info.

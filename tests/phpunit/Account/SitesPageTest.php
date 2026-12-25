@@ -55,6 +55,34 @@ class SitesPageTest extends PortalPageTestCase {
 		$this->assertStringContainsString( 'name="perfportal_action" value="archive"', $html );
 	}
 
+	/**
+	 * Themes whose responsive table CSS hides `tbody th` dropped the name on phones (#123): the first cell is a td.
+	 */
+	public function test_first_cell_is_a_labelled_td_with_the_name_and_reference() {
+		$this->smith();
+		$this->smith(
+			array(
+				'name'      => 'Lake house',
+				'reference' => '',
+			)
+		);
+		$dom = new \DOMDocument();
+		libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8"?>' . $this->list_html() );
+		libxml_clear_errors();
+		$xpath = new \DOMXPath( $dom );
+		$this->assertSame( 0, $xpath->query( '//tbody//th' )->length );
+		$first = '//tbody/tr/*[1][self::td][@class="woocommerce-orders-table__cell"][@data-title="Job site"]';
+		$this->assertSame( 2, $xpath->query( $first )->length );
+		$this->assertSame( 2, $xpath->query( $first . '/*[1][self::a]' )->length );
+		$texts = array();
+		foreach ( $xpath->query( $first ) as $cell ) {
+			$texts[] = trim( preg_replace( '/\s+/', ' ', $xpath->evaluate( 'string(.)', $cell ) ) );
+		}
+		sort( $texts );
+		$this->assertSame( array( 'Lake house', 'Smith residence J-104' ), $texts );
+	}
+
 	public function test_row_counts_and_last_order_date() {
 		$site = $this->smith();
 		$this->link( 1, $site, 'processing', '2026-03-01 10:00:00' );

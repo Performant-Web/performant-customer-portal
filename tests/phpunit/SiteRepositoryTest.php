@@ -20,6 +20,23 @@ class SiteRepositoryTest extends WP_UnitTestCase {
 	const BOB   = 12;
 
 	/**
+	 * The guarded insert reports 0 at the cap and never inserts past it.
+	 */
+	public function test_insert_under_cap() {
+		$fields = array(
+			'name'    => 'One',
+			'country' => 'CA',
+		);
+		$first  = SiteRepository::insert_under_cap( self::ALICE, $fields, 2 );
+		$this->assertGreaterThan( 0, $first );
+		$this->assertGreaterThan( $first, SiteRepository::insert_under_cap( self::ALICE, array_merge( $fields, array( 'name' => 'Two' ) ), 2 ) );
+		$this->assertSame( 0, SiteRepository::insert_under_cap( self::ALICE, array_merge( $fields, array( 'name' => 'Three' ) ), 2 ) );
+		$this->assertSame( 2, SiteRepository::counts_for_customer( self::ALICE )['total'] );
+		$this->assertGreaterThan( 0, SiteRepository::insert_under_cap( self::BOB, $fields, 2 ), 'Another customer is unaffected.' );
+		$this->assertSame( array( 'customer' => 2, 'store' => 3 ), SiteRepository::cap_counts( self::ALICE ) ); // phpcs:ignore
+	}
+
+	/**
 	 * Queries seen by the filter.
 	 *
 	 * @var string[]

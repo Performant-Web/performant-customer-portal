@@ -291,6 +291,74 @@ final class SiteRepository {
 	}
 
 	/**
+	 * Add an active job site only while the customer has fewer than $cap job sites of any status. One statement,
+	 * so two checkouts can't both pass the cap. Returns the id; 0 when the cap was reached or on a database error.
+	 *
+	 * @param int                  $customer_id Customer id.
+	 * @param array<string,string> $fields      Validated fields.
+	 * @param int                  $cap         The customer cap.
+	 */
+	public static function insert_under_cap( int $customer_id, array $fields, int $cap ): int {
+		if ( $customer_id < 1 || $cap < 1 || ! Lifecycle::ready() ) {
+			return 0;
+		}
+		global $wpdb;
+		$table  = Lifecycle::sites_table();
+		$now    = current_time( 'mysql', true );
+		$values = array_merge(
+			array_fill_keys( self::FIELDS, '' ),
+			self::only_fields( $fields ),
+			array(
+				'customer_id' => $customer_id,
+				'status'      => 'active',
+				'created_gmt' => $now,
+				'updated_gmt' => $now,
+			)
+		);
+		$names  = array_keys( $values );
+		$marks  = array();
+		foreach ( $values as $value ) {
+			$marks[] = is_int( $value ) ? '%d' : '%s';
+		}
+		$columns          = '`' . implode( '`, `', $names ) . '`';
+		$wpdb->last_error = '';
+		// phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name; columns are our fixed list; values are placeholders.
+		$rows = $wpdb->query( $wpdb->prepare( "INSERT INTO `{$table}` ({$columns}) SELECT " . implode( ', ', $marks ) . " FROM DUAL WHERE (SELECT COUNT(*) FROM `{$table}` WHERE customer_id = %d) < %d", array_merge( array_values( $values ), array( $customer_id, $cap ) ) ) );
+		if ( 1 !== $rows ) {
+			return 0;
+		}
+		$id = (int) $wpdb->insert_id;
+		do_action( 'perfportal_site_saved', $id, $customer_id );
+		return $id;
+	}
+
+	/**
+	 * The customer's job sites of any status and the store's, in one query.
+	 *
+	 * @param int $customer_id Customer id.
+	 * @return array{customer:int, store:int}
+	 */
+	public static function cap_counts( int $customer_id ): array {
+		$counts = array(
+			'customer' => 0,
+			'store'    => 0,
+		);
+		if ( $customer_id < 1 || ! Lifecycle::ready() ) {
+			return $counts;
+		}
+		global $wpdb;
+		$table = Lifecycle::sites_table();
+		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT (SELECT COUNT(*) FROM `{$table}` WHERE customer_id = %d) AS customer, (SELECT COUNT(*) FROM `{$table}`) AS store", $customer_id ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		if ( is_array( $row ) ) {
+			$counts = array(
+				'customer' => (int) $row['customer'],
+				'store'    => (int) $row['store'],
+			);
+		}
+		return $counts;
+	}
+
+	/**
 	 * Change the fields of an active job site of this customer. False only on a database error.
 	 *
 	 * @param int                  $id          Job site id.

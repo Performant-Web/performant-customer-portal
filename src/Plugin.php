@@ -35,6 +35,7 @@ final class Plugin {
 		Account\SiteForms::register();
 		Http\NoCache::register();
 		Checkout\SiteChoice::register();
+		Checkout\SiteSaver::register();
 		Checkout\ClassicField::register();
 		Checkout\BlockIntegration::register();
 		OrderLinkUpkeep::register();

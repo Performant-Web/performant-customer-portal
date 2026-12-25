@@ -20,6 +20,7 @@ use Performant\CustomerPortal\Checkout\BlockIntegration;
 use Performant\CustomerPortal\Checkout\BlockScripts;
 use Performant\CustomerPortal\Checkout\ClassicField;
 use Performant\CustomerPortal\Checkout\SiteChoice;
+use Performant\CustomerPortal\Checkout\SiteSaver;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
@@ -495,6 +496,61 @@ class AccessMatrixTest extends PortalPageTestCase {
 		$this->assertSame( array(), $errors->get_error_codes(), $who );
 		SiteChoice::on_processed( $order->get_id(), array(), $order );
 		$this->assertSame( 'alice' === $who ? 1 : 0, $this->links_of( $order->get_id() ), $who );
+	}
+
+	/**
+	 * Classic checkout with a ticked "save this delivery address": only ever saved to the shopper.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_classic_checkout_with_new_site( string $who ) {
+		$this->act_as( $who );
+		SiteChoice::forget();
+		SiteSaver::forget();
+		Settings::forget_cache();
+		wc_load_cart();
+		$product = new \WC_Product_Simple();
+		$product->set_regular_price( '10' );
+		$product->save();
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $product->get_id() );
+		$order = new \WC_Order();
+		$order->set_customer_id( get_current_user_id() );
+		$order->set_shipping_address_1( '5 Shore Rd' );
+		$order->set_shipping_city( 'Kingston' );
+		$order->set_shipping_state( 'ON' );
+		$order->set_shipping_postcode( 'K7L 1A1' );
+		$order->set_shipping_country( 'CA' );
+		$shipping = new \WC_Order_Item_Shipping();
+		$shipping->set_method_id( 'flat_rate' );
+		$order->add_item( $shipping );
+		$order->set_status( 'pending' );
+		$order->save();
+		add_filter( 'woocommerce_cart_needs_shipping_address', '__return_true' );
+		$_POST = array(
+			SiteSaver::TICK => '1',
+			SiteSaver::NAME => 'Brand new',
+		);
+		$data  = array(
+			'shipping_address_1' => '5 Shore Rd',
+			'shipping_city'      => 'Kingston',
+			'shipping_state'     => 'ON',
+			'shipping_postcode'  => 'K7L 1A1',
+			'shipping_country'   => 'CA',
+		);
+		SiteSaver::on_validation( $data, new \WP_Error() );
+		SiteSaver::on_processed( $order->get_id(), $data, $order );
+		remove_filter( 'woocommerce_cart_needs_shipping_address', '__return_true' );
+		$_POST = array();
+		global $wpdb;
+		$owners = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT customer_id FROM `' . Lifecycle::sites_table() . '` WHERE name = %s', 'Brand new' ) ) ); // phpcs:ignore WordPress.DB
+		if ( in_array( $who, array( 'alice', 'bob', 'sam' ), true ) ) {
+			$this->assertSame( array( get_current_user_id() ), $owners, $who );
+		} else {
+			$this->assertSame( array(), $owners, $who );
+		}
+		$this->assertSame( array(), array_diff( $owners, array( get_current_user_id() ) ), $who );
 	}
 
 	/**

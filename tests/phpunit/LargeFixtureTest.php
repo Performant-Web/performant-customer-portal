@@ -153,7 +153,10 @@ class LargeFixtureTest extends WP_UnitTestCase {
 	}
 
 	public function test_our_screen_at_the_large_fixture() {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		// The test install has no WooCommerce roles, so an administrator lacks the screen's capability; grant it, as ScreenTest does.
+		$manager = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		get_userdata( $manager )->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager );
 		$m = $this->measure( array( Screen::class, 'render' ) );
 		$this->assertStringContainsString( 'Customer Portal', $m['html'] );
 		$this->assertLessThanOrEqual( 6, $m['queries'] );

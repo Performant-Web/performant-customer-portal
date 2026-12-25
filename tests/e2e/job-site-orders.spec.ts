@@ -31,7 +31,7 @@ test.describe( 'Job site orders', () => {
 
 		await page.goto( '/my-account/job-sites/' );
 		const row = page.locator( 'tr', { hasText: 'Smith residence' } );
-		await expect( row.locator( 'td' ).nth( 1 ) ).toHaveText( '2' );
+		await expect( row.locator( 'td' ).nth( 2 ) ).toHaveText( '2' );
 		await row.getByRole( 'link', { name: 'Smith residence' } ).click();
 
 		const orders = page.locator( 'table.woocommerce-MyAccount-orders tbody tr' );
@@ -39,7 +39,7 @@ test.describe( 'Job site orders', () => {
 		await expect( orders.nth( 0 ) ).toContainText( 'February 1, 2026' );
 		await expect( orders.nth( 1 ) ).toContainText( 'January 1, 2026' );
 
-		await orders.nth( 0 ).locator( 'th a' ).click();
+		await orders.nth( 0 ).locator( 'td' ).first().getByRole( 'link' ).click();
 		await expect( page ).toHaveURL( /\/my-account\/view-order\/\d+\// );
 		await context.close();
 	} );

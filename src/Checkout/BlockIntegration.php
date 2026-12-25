@@ -142,31 +142,37 @@ final class BlockIntegration {
 		if ( 'refused' === $result['state'] ) {
 			throw new RouteException( 'perfportal_site', __( "That job site can't be used. Choose another, or No job site.", 'performant-customer-portal-for-woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput -- Not HTML; the Store API returns it as JSON.
 		}
+		// Checked before F3's write: a retry's draft is still linked to the job site the first try saved.
+		$saving = self::check_new_site( $order, is_array( $extensions ) ? ( $extensions[ self::NAMESPACE_ID ] ?? null ) : null, $result['site_id'] );
 		SiteChoice::write( $order, false );
-		self::save_new_site( $order, is_array( $extensions ) ? ( $extensions[ self::NAMESPACE_ID ] ?? null ) : null, $result['site_id'] );
+		if ( $saving ) {
+			SiteSaver::save( $order );
+		}
 	}
 
 	/**
-	 * F8: check and save `new_site`, after the link above; anything but an object with a string name is "not ticked".
+	 * F8: check `new_site` and keep the decision for SiteSaver::save(); anything but an object with a string name is "not ticked".
 	 *
 	 * @param \WC_Order $order   The draft order.
 	 * @param mixed     $data     Our extension data.
 	 * @param int       $chosen   The job site chosen, 0 for none.
+	 * @return bool Whether new_site was sent, so save() is to run.
 	 * @throws RouteException When the delivery address can't be saved.
 	 */
-	private static function save_new_site( \WC_Order $order, $data, int $chosen ): void {
+	private static function check_new_site( \WC_Order $order, $data, int $chosen ): bool {
+		SiteSaver::forget();
 		$new_site = is_array( $data ) ? ( $data['new_site'] ?? null ) : null;
 		if ( ! is_array( $new_site ) || ! is_string( $new_site['name'] ?? null ) ) {
-			return;
+			return false;
 		}
 		// The Store API fills an object property that was not sent with empty strings: that is "not ticked" too.
 		if ( '' === trim( $new_site['name'] ) && '' === trim( (string) ( is_string( $new_site['reference'] ?? null ) ? $new_site['reference'] : '' ) ) ) {
-			return;
+			return false;
 		}
 		$error = SiteSaver::check_block( $order, $new_site, self::$request_user, $chosen );
 		if ( '' !== $error ) {
 			throw new RouteException( 'perfportal_new_site', $error, 400 ); // phpcs:ignore WordPress.Security.EscapeOutput -- Not HTML; the Store API returns it as JSON.
 		}
-		SiteSaver::save( $order );
+		return true;
 	}
 }

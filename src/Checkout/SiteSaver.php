@@ -107,15 +107,20 @@ final class SiteSaver {
 	 * @return string The refusal text, empty when it passes.
 	 */
 	private static function evaluate( int $user_id, string $name, string $reference, array $ship, ?\WC_Order $retry ): string {
-		$reuse = $retry ? self::retry_site_id( $retry, $user_id, $name ) : 0;
-		$post  = array(
+		$post = array(
 			'perfportal_name'      => $name,
 			'perfportal_reference' => $reference,
 		);
 		foreach ( SiteValidator::ADDRESS_FIELDS as $column ) {
 			$post[ 'shipping_' . $column ] = isset( $ship[ $column ] ) && is_scalar( $ship[ $column ] ) ? (string) $ship[ $column ] : '';
 		}
-		$result = SiteValidator::validate( wp_slash( $post ), $user_id, $reuse );
+		$result = SiteValidator::validate( wp_slash( $post ), $user_id );
+		$reuse  = 0;
+		// Only a name already in use can be a retry, so the link is read only then (SPEC §10).
+		if ( $retry && isset( $result['errors']['name'] ) ) {
+			$reuse  = self::retry_site_id( $retry, $user_id, $name );
+			$result = $reuse > 0 ? SiteValidator::validate( wp_slash( $post ), $user_id, $reuse ) : $result;
+		}
 		if ( $result['errors'] ) {
 			return self::refusal( (string) reset( $result['errors'] ) );
 		}

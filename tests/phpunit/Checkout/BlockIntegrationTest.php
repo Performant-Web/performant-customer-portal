@@ -50,6 +50,8 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::sites_table() . '`, `' . Lifecycle::links_table() . '`' ); // phpcs:ignore WordPress.DB
 		Lifecycle::install();
+		// The DDL above commits, so an earlier test's settings can survive its rollback.
+		delete_option( Lifecycle::OPT_SETTINGS );
 		wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
 		$this->alice = self::factory()->user->create();
 		$this->bob   = self::factory()->user->create();
@@ -399,7 +401,7 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 	private function submit_new( \WC_Order $order, $new_site, int $site_id = 0 ): void {
 		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
 		BlockIntegration::record_user( null, array(), $request );
-		$ours    = array(
+		$ours = array(
 			'site_id'  => $site_id,
 			'new_site' => $new_site,
 		);
@@ -461,10 +463,13 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 			$this->assertStringStartsWith( "This delivery address can't be saved as a job site. ", $data['message'] );
 		}
 		$this->assertCount( 1, SiteRepository::all_for_customer( $this->alice ) );
-		$this->assertCount( 0, wc_get_orders( array(
+		$placed = wc_get_orders(
+			array(
 				'status' => array( 'on-hold', 'processing', 'completed' ),
 				'return' => 'ids',
-			) ) );
+			)
+		);
+		$this->assertCount( 0, $placed );
 	}
 
 	public function test_the_cap_is_a_400_with_the_cap_text(): void {

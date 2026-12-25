@@ -9,7 +9,10 @@ namespace Performant\CustomerPortal\Tests;
 
 use Performant\CustomerPortal\Account\Endpoint;
 use Performant\CustomerPortal\Account\OrderDisplay;
+use Performant\CustomerPortal\Account\SiteExport;
 use Performant\CustomerPortal\Account\SiteForms;
+use Performant\CustomerPortal\Account\SitesPage;
+use Performant\CustomerPortal\SiteCsv;
 use Performant\CustomerPortal\Admin\OrderScreen;
 use Performant\CustomerPortal\Admin\Screen;
 use Performant\CustomerPortal\Checkout\BlockIntegration;
@@ -205,6 +208,35 @@ class AccessMatrixTest extends PortalPageTestCase {
 			$this->assertSame( 'Changed by alice', $site['name'] );
 			$this->assertNotNull( $site );
 		}
+	}
+
+	/**
+	 * The v0.2 route POST export: it holds only the session customer's job sites (SPEC §12).
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_post_export( string $who ) {
+		$this->act_as( $who );
+		if ( 'visitor' === $who ) {
+			$_POST                     = array( 'perfportal_action' => 'export' );
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$out                       = $this->capture( array( SiteExport::class, 'maybe_handle' ) );
+			unset( $_POST );
+			$_SERVER['REQUEST_METHOD'] = 'GET';
+			$this->assertSame( '', $out );
+			return;
+		}
+		$id     = get_current_user_id();
+		$result = SiteExport::handle(
+			$id,
+			array(
+				'perfportal_action' => 'export',
+				'perfportal_nonce'  => wp_create_nonce( SitesPage::NONCE ),
+			)
+		);
+		$this->assertSame( SiteCsv::write( SiteRepository::all_for_customer( $id ) ), $result['csv'] );
+		$this->assertCount( count( SiteRepository::all_for_customer( $id ) ), SiteCsv::read( (string) $result['csv'] )['rows'] );
 	}
 
 	/**

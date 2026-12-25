@@ -31,6 +31,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 
 = 0.1.0 =
 * In development.
+* Import job sites: customers add job sites from a CSV file in My Account. The whole file is checked first and nothing is added unless every row passes.
 * The link repair: a background job that deletes or corrects order links that drifted (an order deleted or moved to another customer, a job site removed), and starts by itself on activation when links exist.
 * The link repair checks every row when a batch stops early for time; a run no longer ends with rows unchecked.
 * A job site in a country the store no longer ships to is not offered at checkout, and its edit form asks for the country again; its orders still show.

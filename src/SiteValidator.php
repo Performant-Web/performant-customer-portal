@@ -82,9 +82,10 @@ final class SiteValidator {
 	 * @param array<string,mixed> $post        Posted data.
 	 * @param int                 $customer_id Customer id.
 	 * @param int                 $except_id   The job site being edited.
+	 * @param array<int,string>   $names       Lower-case names already taken, read once (an import); null asks the database.
 	 * @return array{fields: array<string,string>, errors: array<string,string>}
 	 */
-	public static function validate( array $post, int $customer_id, int $except_id = 0 ): array {
+	public static function validate( array $post, int $customer_id, int $except_id = 0, ?array $names = null ): array {
 		$values = array();
 		foreach ( self::inputs() as $column => $input ) {
 			$values[ $column ] = isset( $post[ $input ] ) && is_scalar( $post[ $input ] ) ? trim( (string) wc_clean( wp_unslash( $post[ $input ] ) ) ) : '';
@@ -95,7 +96,7 @@ final class SiteValidator {
 
 		foreach ( array( 'name', 'reference', 'company' ) as $column ) {
 			$error = self::text_error( $column, $values[ $column ], $defs );
-			if ( '' === $error && 'name' === $column && SiteRepository::name_in_use( $customer_id, $values['name'], $except_id ) ) {
+			if ( '' === $error && 'name' === $column && ( null === $names ? SiteRepository::name_in_use( $customer_id, $values['name'], $except_id ) : in_array( mb_strtolower( $values['name'] ), $names, true ) ) ) {
 				/* translators: %s: the job site name as entered. */
 				$error = sprintf( __( 'You already have a job site called “%s”.', 'performant-customer-portal-for-woocommerce' ), $values['name'] );
 			}
@@ -157,6 +158,21 @@ final class SiteValidator {
 		}
 		/* translators: %s: the job site name. */
 		return sprintf( __( 'You already have an active job site called “%s”. Rename one first.', 'performant-customer-portal-for-woocommerce' ), $name );
+	}
+
+	/**
+	 * A CSV row as the posted form would have sent it, for validate(). The slashes are added back because
+	 * validate() removes them, as it does for a real POST.
+	 *
+	 * @param array<string,string> $row One row of the file, by column name.
+	 * @return array<string,string>
+	 */
+	public static function post_from_row( array $row ): array {
+		$post = array();
+		foreach ( self::inputs() as $column => $input ) {
+			$post[ $input ] = wp_slash( (string) ( $row[ $column ] ?? '' ) );
+		}
+		return $post;
 	}
 
 	/**

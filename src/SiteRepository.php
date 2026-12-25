@@ -222,6 +222,75 @@ final class SiteRepository {
 	}
 
 	/**
+	 * What an import needs to know in one query: the store's job sites, the customer's total, and the lower-case
+	 * names of the customer's active ones (SPEC §10: an import reads once and writes once).
+	 *
+	 * @param int $customer_id Customer id.
+	 * @return array{store:int, total:int, names:array<int,string>}
+	 */
+	public static function import_context( int $customer_id ): array {
+		$out = array(
+			'store' => 0,
+			'total' => 0,
+			'names' => array(),
+		);
+		if ( $customer_id < 1 || ! Lifecycle::ready() ) {
+			return $out;
+		}
+		global $wpdb;
+		$table = Lifecycle::sites_table();
+		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT 'store' AS status, '' AS name, COUNT(*) AS n FROM `{$table}` UNION ALL SELECT status, name, 1 AS n FROM `{$table}` WHERE customer_id = %d", $customer_id ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		foreach ( (array) $rows as $row ) {
+			if ( 'store' === $row['status'] ) {
+				$out['store'] = (int) $row['n'];
+				continue;
+			}
+			++$out['total'];
+			if ( 'active' === $row['status'] ) {
+				$out['names'][] = mb_strtolower( (string) $row['name'] );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Add many active job sites for one customer with one INSERT. Returns the new ids in row order, empty on a
+	 * database error. The ids are read back rather than assumed consecutive.
+	 *
+	 * @param int                             $customer_id Customer id.
+	 * @param array<int,array<string,string>> $rows        Validated fields, one array per job site.
+	 * @return int[]
+	 */
+	public static function insert_many( int $customer_id, array $rows ): array {
+		if ( $customer_id < 1 || ! $rows || ! Lifecycle::ready() ) {
+			return array();
+		}
+		global $wpdb;
+		$table   = Lifecycle::sites_table();
+		$now     = current_time( 'mysql', true );
+		$columns = array_merge( self::FIELDS, array( 'customer_id', 'status', 'created_gmt', 'updated_gmt' ) );
+		$tuples  = array();
+		foreach ( array_values( $rows ) as $fields ) {
+			$values = array_merge( array_fill_keys( self::FIELDS, '' ), self::only_fields( $fields ) );
+			$args   = array_values( $values );
+			array_push( $args, $customer_id, 'active', $now, $now );
+			$tuples[] = $wpdb->prepare( '(%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%s,%s,%s)', ...$args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders -- One placeholder per column.
+		}
+		$list = '`' . implode( '`,`', $columns ) . '`';
+		$done = $wpdb->query( "INSERT INTO `{$table}` ({$list}) VALUES " . implode( ',', $tuples ) ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table and column names; the values are prepared above.
+		if ( ! $done ) {
+			return array();
+		}
+		$first = (int) $wpdb->insert_id;
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM `{$table}` WHERE customer_id = %d AND id >= %d ORDER BY id LIMIT %d", $customer_id, $first, count( $rows ) ) ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		$ids   = array_map( 'intval', (array) $ids );
+		foreach ( $ids as $id ) {
+			do_action( 'perfportal_site_saved', $id, $customer_id );
+		}
+		return $ids;
+	}
+
+	/**
 	 * Change the fields of an active job site of this customer. False only on a database error.
 	 *
 	 * @param int                  $id          Job site id.

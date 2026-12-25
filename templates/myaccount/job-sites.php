@@ -53,6 +53,7 @@ $perfportal_list_url = $perfportal_archived ? Endpoint::url( '', array( 'view' =
 			<input type="hidden" name="perfportal_action" value="export">
 			<button type="submit" class="woocommerce-button button export"><?php esc_html_e( 'Export job sites', 'performant-customer-portal-for-woocommerce' ); ?></button>
 		</form>
+		<p><a class="woocommerce-button button import" href="<?php echo esc_url( Endpoint::url( 'import/' ) ); ?>"><?php esc_html_e( 'Import job sites', 'performant-customer-portal-for-woocommerce' ); ?></a></p>
 	<?php endif; ?>
 
 	<?php if ( ! $sites ) : ?>

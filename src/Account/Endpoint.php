@@ -193,6 +193,12 @@ final class Endpoint {
 				'status' => 200,
 			);
 		}
+		if ( 'import' === $value ) {
+			return array(
+				'view'   => 'import',
+				'status' => 200,
+			);
+		}
 		if ( preg_match( '#^([1-9][0-9]*)(/edit)?$#', $value, $m ) ) {
 			$site = SiteRepository::find_for_customer( (int) $m[1], $user_id );
 			if ( null === $site ) {
@@ -240,6 +246,10 @@ final class Endpoint {
 		$view  = $route['view'] ?? '';
 		if ( in_array( $view, array( 'list', 'archived' ), true ) ) {
 			SitesPage::render_list( $route );
+			return;
+		}
+		if ( 'import' === $view ) {
+			SitesPage::render_import();
 			return;
 		}
 		if ( 'new' === $view || ( 'edit' === $view && 'active' === ( $route['site']['status'] ?? '' ) ) ) {

@@ -60,29 +60,72 @@ final class SiteSaver {
 		$name      = isset( $_POST[ self::NAME ] ) && is_scalar( $_POST[ self::NAME ] ) ? trim( (string) wc_clean( wp_unslash( $_POST[ self::NAME ] ) ) ) : '';
 		$reference = isset( $_POST[ self::REFERENCE ] ) && is_scalar( $_POST[ self::REFERENCE ] ) ? trim( (string) wc_clean( wp_unslash( $_POST[ self::REFERENCE ] ) ) ) : '';
 		// phpcs:enable
-		$reuse = self::retry_site_id( $user_id, $name );
+		$awaiting = WC()->session ? absint( WC()->session->get( 'order_awaiting_payment' ) ) : 0;
+		$retry    = $awaiting > 0 ? wc_get_order( $awaiting ) : false;
+		$ship     = array();
+		foreach ( SiteValidator::ADDRESS_FIELDS as $column ) {
+			$ship[ $column ] = isset( $data[ 'shipping_' . $column ] ) && is_scalar( $data[ 'shipping_' . $column ] ) ? (string) $data[ 'shipping_' . $column ] : '';
+		}
+		$error = self::evaluate( $user_id, $name, $reference, $ship, $retry instanceof \WC_Order ? $retry : null );
+		if ( '' !== $error ) {
+			$errors->add( 'perfportal_site_save', $error );
+		}
+	}
 
-		$post = array(
+	/**
+	 * The block checkout: check `new_site` against the draft order and keep the decision for save().
+	 *
+	 * @param \WC_Order           $order    The draft order, shipping fields as the request set them.
+	 * @param array<string,mixed> $new_site The `new_site` object, with a string name.
+	 * @param int                 $user_id  The customer logged in when the request started.
+	 * @param int                 $chosen   The job site chosen with site_id, 0 for none.
+	 * @return string The refusal text, empty when the job site is to be saved or the value is ignored.
+	 */
+	public static function check_block( \WC_Order $order, array $new_site, int $user_id, int $chosen ): string {
+		self::$decision = null;
+		if ( $chosen > 0 || ! self::allowed( $user_id ) ) {
+			return '';
+		}
+		// @phpstan-ignore-next-line method.notFound
+		if ( ! $order->needs_shipping_address() || self::pickup_chosen_on( $order ) ) {
+			return '';
+		}
+		$name      = trim( (string) wc_clean( (string) $new_site['name'] ) );
+		$reference = isset( $new_site['reference'] ) && is_string( $new_site['reference'] ) ? trim( (string) wc_clean( $new_site['reference'] ) ) : '';
+		$ship      = (array) $order->get_address( 'shipping' ); // @phpstan-ignore method.notFound
+		return self::evaluate( $user_id, $name, $reference, $ship, $order );
+	}
+
+	/**
+	 * The check shared by both checkouts; keeps the decision when it passes.
+	 *
+	 * @param int                 $user_id   The customer.
+	 * @param string              $name      Cleaned name.
+	 * @param string              $reference Cleaned reference.
+	 * @param array<string,mixed> $ship      The delivery address, by job site column.
+	 * @param \WC_Order|null      $retry     The order a retry would be resubmitting, if any.
+	 * @return string The refusal text, empty when it passes.
+	 */
+	private static function evaluate( int $user_id, string $name, string $reference, array $ship, ?\WC_Order $retry ): string {
+		$reuse = $retry ? self::retry_site_id( $retry, $user_id, $name ) : 0;
+		$post  = array(
 			'perfportal_name'      => $name,
 			'perfportal_reference' => $reference,
 		);
 		foreach ( SiteValidator::ADDRESS_FIELDS as $column ) {
-			$post[ 'shipping_' . $column ] = isset( $data[ 'shipping_' . $column ] ) && is_scalar( $data[ 'shipping_' . $column ] ) ? (string) $data[ 'shipping_' . $column ] : '';
+			$post[ 'shipping_' . $column ] = isset( $ship[ $column ] ) && is_scalar( $ship[ $column ] ) ? (string) $ship[ $column ] : '';
 		}
 		$result = SiteValidator::validate( wp_slash( $post ), $user_id, $reuse );
 		if ( $result['errors'] ) {
-			$errors->add( 'perfportal_site_save', self::refusal( (string) reset( $result['errors'] ) ) );
-			return;
+			return self::refusal( (string) reset( $result['errors'] ) );
 		}
 		$cap = $reuse > 0 ? '' : self::cap_reached( $user_id );
 		if ( 'customer' === $cap ) {
 			/* translators: %d: the job sites one customer may have. */
-			$errors->add( 'perfportal_site_save', sprintf( __( "You've reached %d job sites, so this one can't be saved. Untick “Save this delivery address as a job site”, or remove a job site you no longer use.", 'performant-customer-portal-for-woocommerce' ), SiteValidator::customer_cap() ) );
-			return;
+			return sprintf( __( "You've reached %d job sites, so this one can't be saved. Untick “Save this delivery address as a job site”, or remove a job site you no longer use.", 'performant-customer-portal-for-woocommerce' ), SiteValidator::customer_cap() );
 		}
 		if ( 'store' === $cap ) {
-			$errors->add( 'perfportal_site_save', self::refusal( __( "Job sites can't be added right now. Please contact the store.", 'performant-customer-portal-for-woocommerce' ) ) );
-			return;
+			return self::refusal( __( "Job sites can't be added right now. Please contact the store.", 'performant-customer-portal-for-woocommerce' ) );
 		}
 		self::$decision = array(
 			'user_id'   => $user_id,
@@ -90,6 +133,7 @@ final class SiteSaver {
 			'reference' => $result['fields']['reference'],
 			'reuse_id'  => $reuse,
 		);
+		return '';
 	}
 
 	/**
@@ -157,11 +201,20 @@ final class SiteSaver {
 		$ticked = isset( $_POST[ self::TICK ] ) && is_scalar( $_POST[ self::TICK ] ) && '1' === (string) wp_unslash( $_POST[ self::TICK ] );
 		$chosen = isset( $_POST[ SiteChoice::FIELD ] ) && is_scalar( $_POST[ SiteChoice::FIELD ] ) ? absint( wp_unslash( $_POST[ SiteChoice::FIELD ] ) ) : 0;
 		// phpcs:enable
-		if ( ! $ticked || $chosen > 0 || $user_id < 1 || ! Settings::checkout() || ! Settings::enabled_for_user( $user_id ) ) {
+		if ( ! $ticked || $chosen > 0 || ! self::allowed( $user_id ) ) {
 			return false;
 		}
 		$cart = WC()->cart;
 		return $cart && $cart->needs_shipping_address() && ! self::pickup( (array) wc_get_chosen_shipping_method_ids() );
+	}
+
+	/**
+	 * Whether this shopper may save a job site: logged in, the checkout setting on, the feature on for them.
+	 *
+	 * @param int $user_id The customer.
+	 */
+	private static function allowed( int $user_id ): bool {
+		return $user_id > 0 && Settings::checkout() && Settings::enabled_for_user( $user_id );
 	}
 
 	/**
@@ -201,17 +254,16 @@ final class SiteSaver {
 	}
 
 	/**
-	 * A retry reuses the job site the first try made: the order awaiting payment is this customer's and linked to an
-	 * active job site of theirs with this name.
+	 * A retry reuses the job site the first try made: the order is this customer's and linked to an active job site
+	 * of theirs with this name.
 	 *
-	 * @param int    $user_id The customer.
-	 * @param string $name    The ticked name.
+	 * @param \WC_Order $order   The order awaiting payment, or the draft order itself.
+	 * @param int       $user_id The customer.
+	 * @param string    $name    The ticked name.
 	 * @return int The job site id, 0 when this is not a retry.
 	 */
-	private static function retry_site_id( int $user_id, string $name ): int {
-		$awaiting = WC()->session ? absint( WC()->session->get( 'order_awaiting_payment' ) ) : 0;
-		$order    = $awaiting > 0 ? wc_get_order( $awaiting ) : false;
-		if ( ! $order instanceof \WC_Order || (int) $order->get_customer_id() !== $user_id || '' === $name ) {
+	private static function retry_site_id( \WC_Order $order, int $user_id, string $name ): int {
+		if ( (int) $order->get_customer_id() !== $user_id || '' === $name ) {
 			return 0;
 		}
 		$site = OrderLinks::site_for_order( $order );

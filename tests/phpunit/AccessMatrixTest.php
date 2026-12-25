@@ -591,6 +591,44 @@ class AccessMatrixTest extends PortalPageTestCase {
 	}
 
 	/**
+	 * Store API checkout with `new_site`: the job site goes to the session customer only (SPEC §12, F8).
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_store_api_checkout_with_new_site( string $who ) {
+		if ( ! class_exists( RouteException::class ) ) {
+			$this->markTestSkipped( 'The Store API is not loaded.' );
+		}
+		$this->act_as( $who );
+		SiteChoice::forget();
+		SiteSaver::forget();
+		BlockIntegration::forget();
+		Settings::forget_cache();
+		$order = new \WC_Order();
+		$order->set_customer_id( get_current_user_id() );
+		$order->set_status( 'pending' );
+		$order->set_shipping_address_1( '5 Shore Rd' );
+		$order->set_shipping_city( 'Kingston' );
+		$order->set_shipping_state( 'ON' );
+		$order->set_shipping_postcode( 'K7L 1A1' );
+		$order->set_shipping_country( 'CA' );
+		$line = new \WC_Order_Item_Shipping();
+		$line->set_method_id( 'flat_rate' );
+		$order->add_item( $line );
+		$order->save();
+		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
+		$request->set_param( 'extensions', array( BlockIntegration::NAMESPACE_ID => array( 'new_site' => array( 'name' => 'Brand new' ) ) ) );
+		BlockIntegration::record_user( null, array(), $request );
+		BlockIntegration::on_update_order( $order, $request );
+		BlockIntegration::forget();
+		global $wpdb;
+		$owners = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT customer_id FROM `' . Lifecycle::sites_table() . '` WHERE name = %s', 'Brand new' ) ) ); // phpcs:ignore WordPress.DB
+		$this->assertSame( 'visitor' === $who ? array() : array( get_current_user_id() ), $owners, $who );
+		$this->assertSame( 'visitor' === $who ? 0 : 1, $this->links_of( $order->get_id() ), $who );
+	}
+
+	/**
 	 * What the checkout page is given: the classic select and the block's script data.
 	 *
 	 * @dataProvider columns

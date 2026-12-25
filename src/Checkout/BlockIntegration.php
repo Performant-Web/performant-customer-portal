@@ -51,7 +51,7 @@ final class BlockIntegration {
 	}
 
 	/**
-	 * Register the schema: one optional integer, in no response (no data_callback, empty context).
+	 * Register the schema: two optional properties, in no response (no data_callback, empty context).
 	 */
 	public static function on_blocks_loaded(): void {
 		if ( ! function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
@@ -74,13 +74,29 @@ final class BlockIntegration {
 	 */
 	public static function schema(): array {
 		return array(
-			'site_id' => array(
+			'site_id'  => array(
 				'description' => __( 'The job site chosen for the order.', 'performant-customer-portal-for-woocommerce' ),
 				'type'        => array( 'integer', 'null' ),
 				'context'     => array(),
 				'optional'    => true,
 				'arg_options' => array(
 					'sanitize_callback' => static fn( $value ) => null === $value ? null : absint( $value ),
+				),
+			),
+			'new_site' => array(
+				'description' => __( 'A job site to save from the delivery address.', 'performant-customer-portal-for-woocommerce' ),
+				'type'        => array( 'object', 'null' ),
+				'context'     => array(),
+				'optional'    => true,
+				'properties'  => array(
+					'name'      => array(
+						'type'    => 'string',
+						'context' => array(),
+					),
+					'reference' => array(
+						'type'    => 'string',
+						'context' => array(),
+					),
 				),
 			),
 		);
@@ -127,5 +143,30 @@ final class BlockIntegration {
 			throw new RouteException( 'perfportal_site', __( "That job site can't be used. Choose another, or No job site.", 'performant-customer-portal-for-woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput -- Not HTML; the Store API returns it as JSON.
 		}
 		SiteChoice::write( $order, false );
+		self::save_new_site( $order, is_array( $extensions ) ? ( $extensions[ self::NAMESPACE_ID ] ?? null ) : null, $result['site_id'] );
+	}
+
+	/**
+	 * F8: check and save `new_site`, after the link above; anything but an object with a string name is "not ticked".
+	 *
+	 * @param \WC_Order $order   The draft order.
+	 * @param mixed     $data     Our extension data.
+	 * @param int       $chosen   The job site chosen, 0 for none.
+	 * @throws RouteException When the delivery address can't be saved.
+	 */
+	private static function save_new_site( \WC_Order $order, $data, int $chosen ): void {
+		$new_site = is_array( $data ) ? ( $data['new_site'] ?? null ) : null;
+		if ( ! is_array( $new_site ) || ! is_string( $new_site['name'] ?? null ) ) {
+			return;
+		}
+		// The Store API fills an object property that was not sent with empty strings: that is "not ticked" too.
+		if ( '' === trim( $new_site['name'] ) && '' === trim( (string) ( is_string( $new_site['reference'] ?? null ) ? $new_site['reference'] : '' ) ) ) {
+			return;
+		}
+		$error = SiteSaver::check_block( $order, $new_site, self::$request_user, $chosen );
+		if ( '' !== $error ) {
+			throw new RouteException( 'perfportal_new_site', $error, 400 ); // phpcs:ignore WordPress.Security.EscapeOutput -- Not HTML; the Store API returns it as JSON.
+		}
+		SiteSaver::save( $order );
 	}
 }

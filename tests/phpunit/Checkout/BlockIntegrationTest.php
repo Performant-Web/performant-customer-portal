@@ -11,6 +11,7 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Performant\CustomerPortal\Checkout\BlockIntegration;
 use Performant\CustomerPortal\Checkout\BlockScripts;
 use Performant\CustomerPortal\Checkout\SiteChoice;
+use Performant\CustomerPortal\Checkout\SiteSaver;
 use Performant\CustomerPortal\Lifecycle;
 use Performant\CustomerPortal\Settings;
 use Performant\CustomerPortal\SiteRepository;
@@ -54,6 +55,7 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$this->bob   = self::factory()->user->create();
 		SiteChoice::forget();
 		BlockIntegration::forget();
+		SiteSaver::forget();
 		Settings::forget_cache();
 	}
 
@@ -199,11 +201,15 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 	/**
 	 * Count the queries issued from our own classes.
 	 *
-	 * @param callable $callback What to run.
+	 * @param callable $callback   What to run.
+	 * @param bool     $own_tables Count only the queries on our own tables.
 	 */
-	private function queries( callable $callback ): int {
+	private function queries( callable $callback, bool $own_tables = false ): int {
 		$n      = 0;
-		$filter = function ( $sql ) use ( &$n ) {
+		$filter = function ( $sql ) use ( &$n, $own_tables ) {
+			if ( $own_tables && false === strpos( $sql, 'perfportal_' ) ) {
+				return $sql;
+			}
 			foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
 				$class = $frame['class'] ?? '';
 				if ( 0 === strpos( $class, 'Performant\\CustomerPortal\\' ) && false === strpos( $class, '\\Tests\\' ) && false === strpos( $class, 'OrderLinkUpkeep' ) ) {
@@ -360,5 +366,195 @@ class BlockIntegrationTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, (float) $expected['shipping'], 'The cart pays for shipping, so the comparison covers it.' );
 		$this->assertSame( 'off' === $mode, 0.0 === (float) $expected['tax'] );
 		$this->assertSame( (string) wp_json_encode( $expected ), (string) wp_json_encode( $this->money( $with ) ) );
+	}
+
+	private const NEW_SITE = array(
+		'name'      => 'Lake house',
+		'reference' => 'J-200',
+	);
+
+	/**
+	 * A draft order the way the Store API leaves it before our hook: a customer, a delivery address and a shipping line.
+	 *
+	 * @param int $customer The customer.
+	 */
+	private function shipped_order( int $customer ): \WC_Order {
+		update_option( 'woocommerce_calc_shipping', 'yes' );
+		$order = $this->order( $customer );
+		$order->set_address( $this->address( 'shipping' ), 'shipping' );
+		$line = new \WC_Order_Item_Shipping();
+		$line->set_method_id( 'flat_rate' );
+		$order->add_item( $line );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Run the hook with `new_site` and maybe a site_id.
+	 *
+	 * @param \WC_Order $order    The order.
+	 * @param mixed     $new_site The value of new_site.
+	 * @param int       $site_id  The site_id sent.
+	 */
+	private function submit_new( \WC_Order $order, $new_site, int $site_id = 0 ): void {
+		$request = new \WP_REST_Request( 'POST', BlockIntegration::ROUTE );
+		BlockIntegration::record_user( null, array(), $request );
+		$ours    = array(
+			'site_id'  => $site_id,
+			'new_site' => $new_site,
+		);
+		$request->set_param( 'extensions', array( BlockIntegration::NAMESPACE_ID => $ours ) );
+		BlockIntegration::on_update_order( $order, $request );
+	}
+
+	private function site_names( int $customer ): array {
+		return array_column( SiteRepository::all_for_customer( $customer ), 'name' );
+	}
+
+	/**
+	 * A Store API checkout with `new_site` saves the delivery address and changes nothing else (separate process).
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_store_api_checkout_saves_the_job_site_and_changes_nothing_else(): void {
+		$this->lab_up();
+		$cart     = array( $this->lab['simple'] );
+		$baseline = $this->place_block( 0, $cart, array( 'other_billing' ) );
+		$this->assertSame( array(), $this->site_names( $this->alice ) );
+		$response = $this->block_response( 0, $cart, array( 'other_billing' ), array( 'new_site' => self::NEW_SITE ) );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( (int) $response->get_data()['order_id'] );
+		$sites = SiteRepository::all_for_customer( $this->alice );
+		$this->assertCount( 1, $sites );
+		$this->assertSame( 'active', $sites[0]['status'] );
+		$this->assertSame( 'J-200', $sites[0]['reference'] );
+		$this->assertSame( $order->get_shipping_address_1(), $sites[0]['address_1'] );
+		$this->assertSame( $order->get_shipping_postcode(), $sites[0]['postcode'] );
+		$this->assertSame( array( (int) $sites[0]['id'] ), $this->linked_sites( $order->get_id() ) );
+		$this->assertSame( 'Ottawa', $order->get_billing_city() );
+		$this->assertSame( (string) wp_json_encode( $baseline->get_address( 'billing' ) ), (string) wp_json_encode( $order->get_address( 'billing' ) ) );
+		$this->assertSame( (string) wp_json_encode( $baseline->get_address( 'shipping' ) ), (string) wp_json_encode( $order->get_address( 'shipping' ) ) );
+		$this->assertSame( (string) wp_json_encode( $this->money( $baseline ) ), (string) wp_json_encode( $this->money( $order ) ) );
+	}
+
+	/**
+	 * No name and a duplicate name are 400s with the F8 text, and no order is placed (separate process).
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_refused_new_site_is_a_400_and_places_no_order(): void {
+		$this->lab_up();
+		$this->site( $this->alice, 'Lake house' );
+		foreach ( array(
+			array(
+				'name'      => '',
+				'reference' => 'J-1',
+			),
+			self::NEW_SITE,
+		) as $new_site ) {
+			$response = $this->block_response( 0, array( $this->lab['simple'] ), array( 'other_billing' ), array( 'new_site' => $new_site ) );
+			$data     = $response->get_data();
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'perfportal_new_site', $data['code'] );
+			$this->assertStringStartsWith( "This delivery address can't be saved as a job site. ", $data['message'] );
+		}
+		$this->assertCount( 1, SiteRepository::all_for_customer( $this->alice ) );
+		$this->assertCount( 0, wc_get_orders( array(
+				'status' => array( 'on-hold', 'processing', 'completed' ),
+				'return' => 'ids',
+			) ) );
+	}
+
+	public function test_the_cap_is_a_400_with_the_cap_text(): void {
+		wp_set_current_user( $this->alice );
+		add_filter( 'perfportal_max_sites_per_customer', static fn() => 2 );
+		$this->site( $this->alice, 'One' );
+		$this->site( $this->alice, 'Two' );
+		$order = $this->shipped_order( $this->alice );
+		try {
+			$this->submit_new( $order, self::NEW_SITE );
+			$this->fail( 'Expected a refusal.' );
+		} catch ( RouteException $e ) {
+			$this->assertStringStartsWith( "You've reached 2 job sites, so this one can't be saved.", $e->getMessage() );
+			$this->assertSame( 'perfportal_new_site', $e->getErrorCode() );
+		}
+		$this->assertCount( 2, SiteRepository::all_for_customer( $this->alice ) );
+		remove_all_filters( 'perfportal_max_sites_per_customer' );
+	}
+
+	public function test_a_resubmitted_draft_reuses_the_job_site_and_dropping_new_site_keeps_it_unlinked(): void {
+		wp_set_current_user( $this->alice );
+		$order = $this->shipped_order( $this->alice );
+		$this->submit_new( $order, self::NEW_SITE );
+		$this->submit_new( $order, array( 'name' => 'LAKE HOUSE' ) );
+		$this->assertSame( array( 'Lake house' ), $this->site_names( $this->alice ) );
+		$this->assertCount( 1, $this->rows( $order->get_id() ) );
+		$this->submit( $order, 0 );
+		$this->assertCount( 1, SiteRepository::all_for_customer( $this->alice ) );
+		$this->assertSame( array(), $this->rows( $order->get_id() ) );
+	}
+
+	public function test_ignored_cases_save_nothing(): void {
+		$cases = array(
+			'guest'          => function (): int {
+				wp_set_current_user( 0 );
+				return 0;
+			},
+			'setting off'    => function (): int {
+				Settings::forget_cache();
+				update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => false ) );
+				return 0;
+			},
+			'filter refuses' => function (): int {
+				add_filter( 'perfportal_enabled_for_user', '__return_false' );
+				return 0;
+			},
+			'site_id chosen' => fn(): int => $this->site( $this->alice, 'Chosen' ),
+			'not an object'  => fn(): int => 0,
+			'empty object'   => fn(): int => 0,
+		);
+		foreach ( $cases as $label => $setup ) {
+			wp_set_current_user( $this->alice );
+			Settings::forget_cache();
+			$order    = $this->shipped_order( $this->alice );
+			$site_id  = $setup();
+			$new_site = array(
+				'not an object' => 'Lake house',
+				'empty object'  => array(
+					'name'      => '',
+					'reference' => '',
+				),
+			)[ $label ] ?? self::NEW_SITE;
+			$this->submit_new( $order, $new_site, $site_id );
+			$expected = 'site_id chosen' === $label ? array( 'Chosen' ) : array();
+			$this->assertSame( $expected, $this->site_names( $this->alice ), $label );
+			remove_all_filters( 'perfportal_enabled_for_user' );
+			$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::sites_table() . '`' ); // phpcs:ignore WordPress.DB
+			delete_option( Lifecycle::OPT_SETTINGS );
+			Settings::forget_cache();
+		}
+	}
+
+	public function test_local_pickup_or_no_shipping_saves_nothing(): void {
+		wp_set_current_user( $this->alice );
+		$pickup = $this->shipped_order( $this->alice );
+		foreach ( $pickup->get_items( 'shipping' ) as $line ) {
+			$line->set_method_id( 'pickup_location' );
+		}
+		$pickup->save();
+		$this->submit_new( $pickup, self::NEW_SITE );
+		$this->submit_new( $this->order( $this->alice ), self::NEW_SITE );
+		$this->assertSame( array(), $this->site_names( $this->alice ) );
+	}
+
+	public function test_new_site_costs_four_queries(): void {
+		wp_set_current_user( $this->alice );
+		$order = $this->shipped_order( $this->alice );
+		$this->submit_new( $order, null ); // Warm-up.
+		$without = $this->queries( fn() => $this->submit_new( $order, null ), true );
+		$with    = $this->queries( fn() => $this->submit_new( $order, self::NEW_SITE ), true );
+		$this->assertSame( 4, $with - $without );
 	}
 }

@@ -135,7 +135,7 @@ final class SitesPage {
 	 * @param string $country Two-letter country code, or empty.
 	 * @return array<string,array<string,mixed>>
 	 */
-	private static function fields_for( string $country ): array {
+	public static function fields_for( string $country ): array {
 		$fields = SiteValidator::fields( $country );
 		if ( '' === $country && isset( $fields['country'] ) ) {
 			$fields['country']['type']        = 'select';
@@ -150,7 +150,7 @@ final class SitesPage {
 	 *
 	 * @param string $country Two-letter country code.
 	 */
-	private static function ships_to( string $country ): bool {
+	public static function ships_to( string $country ): bool {
 		return '' !== $country && isset( WC()->countries->get_shipping_countries()[ $country ] );
 	}
 

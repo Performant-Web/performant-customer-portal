@@ -227,3 +227,100 @@ test.describe( 'Access matrix: pages (F1)', () => {
 		} );
 	}
 } );
+
+// The staff job-sites screen (F11, SPEC §8 and §12): admin.php?page=perfportal-customer-sites&customer=<id>. Its checks
+// are CustomerSites' and CustomerSiteForms' (PHPUnit). sam is shop staff; bob and alice are customers.
+test.describe( 'Access matrix: staff job-sites screen (F11, v0.2)', () => {
+	test.setTimeout( 300_000 );
+
+	let ids: PortalIds;
+	const screen = ( customer: number, query = '' ) => `/wp-admin/admin.php?page=perfportal-customer-sites&customer=${ customer }${ query }`;
+
+	test.beforeAll( async ( { requestUtils } ) => {
+		await setPluginStatus( requestUtils, 'active' );
+		wpCli( 'rewrite flush' );
+		ids = seedPortal();
+		// The fixture's shop manager lacks WooCommerce's order capability on a bare test site (as customer-sites.spec).
+		wpCli( `eval 'get_userdata( ${ ids.users.sam } )->add_cap( "edit_shop_orders" );'` );
+	} );
+
+	test.afterAll( () => clearPortal() );
+
+	test( 'a logged-out visitor gets the login form and no job site name of alice\'s', async ( { browser } ) => {
+		const context = await portalContext( browser, null );
+		const page = await context.newPage();
+		await page.goto( screen( ids.users.alice ), { waitUntil: 'domcontentloaded' } );
+		await expect( page.locator( '#loginform' ) ).toBeVisible();
+		await expectNoAliceSite( page, 'staff screen, logged out' );
+		await context.close();
+	} );
+
+	for ( const who of [ 'bob', 'alice' ] as const ) {
+		test( `${ who } gets WordPress's refusal and no job site name of alice's`, async ( { browser } ) => {
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+			await page.goto( screen( ids.users.alice ), { waitUntil: 'domcontentloaded' } );
+			await expect( page.getByText( 'Sorry, you are not allowed to access this page.' ) ).toBeVisible();
+			await expectNoAliceSite( page, `staff screen, ${ who }` );
+			await context.close();
+		} );
+	}
+
+	test( "sam sees alice's job sites under \"Job sites for …\"", async ( { browser } ) => {
+		const context = await portalContext( browser, 'sam' );
+		const page = await context.newPage();
+		await page.goto( screen( ids.users.alice ), { waitUntil: 'domcontentloaded' } );
+		await expect( page.getByRole( 'heading', { name: /^Job sites for / } ) ).toBeVisible();
+		await expect( page.getByRole( 'cell', { name: 'Smith residence' } ) ).toBeVisible();
+		await expect( page.getByText( 'Bob depot' ) ).toHaveCount( 0 );
+		await context.close();
+	} );
+
+	test( "sam asking for bob's job sites with alice's site id gets \"Job site not found.\" and no field of alice's", async ( { browser } ) => {
+		const context = await portalContext( browser, 'sam' );
+		const page = await context.newPage();
+		await page.goto( screen( ids.users.bob, `&view=edit&site=${ ids.sites.smith }` ), { waitUntil: 'domcontentloaded' } );
+		await expect( page.getByText( 'Job site not found.' ) ).toBeVisible();
+		await expect( page.locator( '#perfportal_name' ) ).toHaveCount( 0 );
+		await expectNoAliceSite( page, 'staff screen, bob with alice\'s site id' );
+		await context.close();
+	} );
+
+	test( "sam's page is not cacheable (no-store or no-cache)", async ( { browser } ) => {
+		const context = await portalContext( browser, 'sam' );
+		const page = await context.newPage();
+		const response = await page.goto( screen( ids.users.alice ), { waitUntil: 'domcontentloaded' } );
+		expect( response?.headers()[ 'cache-control' ] ?? '' ).toMatch( /no-store|no-cache/ );
+		await context.close();
+	} );
+
+	test( "a POST as bob that saves alice's job site, with sam's nonce, changes nothing", async ( { browser } ) => {
+		const sam = await portalContext( browser, 'sam' );
+		const samPage = await sam.newPage();
+		await samPage.goto( screen( ids.users.alice, `&view=edit&site=${ ids.sites.smith }` ), { waitUntil: 'domcontentloaded' } );
+		const nonce = await samPage.locator( 'input[name="perfportal_nonce"]' ).inputValue();
+		await sam.close();
+
+		const bob = await portalContext( browser, 'bob' );
+		const posted = await bob.request.post( screen( ids.users.alice ), {
+			form: {
+				perfportal_action: 'save',
+				perfportal_nonce: nonce,
+				perfportal_site_id: String( ids.sites.smith ),
+				perfportal_name: 'Renamed by bob',
+				shipping_country: 'GB',
+				shipping_address_1: '1 Nowhere Rd',
+				shipping_city: 'Leeds',
+				shipping_postcode: 'LS1 1AA',
+			},
+		} );
+		expect( await posted.text() ).not.toContain( 'Job site saved.' );
+		await bob.close();
+
+		const alice = await portalContext( browser, 'alice' );
+		const page = await alice.newPage();
+		await page.goto( `/my-account/job-sites/${ ids.sites.smith }/edit/`, { waitUntil: 'domcontentloaded' } );
+		await expect( page.locator( '#perfportal_name' ) ).toHaveValue( 'Smith residence' );
+		await alice.close();
+	} );
+} );

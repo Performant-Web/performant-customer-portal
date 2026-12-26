@@ -35,6 +35,8 @@ test.describe( 'Accessibility (F1, F6)', () => {
 		await setPluginStatus( requestUtils, 'active' );
 		wpCli( 'rewrite flush' );
 		ids = seedPortal();
+		// The staff screen needs WooCommerce's order capability on sam, as in customer-sites.spec.
+		wpCli( `eval 'get_userdata( ${ ids.users.sam } )->add_cap( "edit_shop_orders" );'` );
 	} );
 
 	test.afterAll( () => clearPortal() );
@@ -53,5 +55,18 @@ test.describe( 'Accessibility (F1, F6)', () => {
 	test( 'WooCommerce → Customer Portal', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php', 'page=performant-customer-portal' );
 		expect( await seriousViolations( page, '#wpbody-content .wrap' ) ).toEqual( [] );
+	} );
+
+	// F11: sam (shop staff) on alice's job sites, the list, the add form and the edit form (SPEC §8).
+	test( 'WooCommerce staff job-sites screen (F11)', async ( { browser } ) => {
+		const context = await portalContext( browser, 'sam' );
+		const page = await context.newPage();
+		const base = `/wp-admin/admin.php?page=perfportal-customer-sites&customer=${ ids.users.alice }`;
+		for ( const query of [ '', '&view=new', `&view=edit&site=${ ids.sites.smith }` ] ) {
+			const response = await page.goto( base + query, { waitUntil: 'load' } );
+			expect( response?.status(), query ).toBe( 200 );
+			expect( await seriousViolations( page, '#wpbody-content .wrap' ), `staff screen${ query }` ).toEqual( [] );
+		}
+		await context.close();
 	} );
 } );

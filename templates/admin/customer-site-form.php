@@ -14,7 +14,8 @@
  * @var int                               $site_id    The job site being edited, 0 for a new one.
  * @var string                            $form_error An error for the whole form.
  * @var string                            $cancel_url Where Cancel leads.
- * @var string                            $nonce      Nonce for the form.
+ * @var string                            $nonce      Nonce for the save action, keyed to the customer.
+ * @var string                            $action_url The page's own address, where the form posts.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -23,7 +24,7 @@ if ( '' !== $form_error ) {
 	echo '<div class="notice notice-error inline"><p>' . esc_html( $form_error ) . '</p></div>';
 }
 ?>
-<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" novalidate>
+<form method="post" action="<?php echo esc_url( $action_url ); ?>" novalidate>
 	<div class="woocommerce-address-fields">
 		<div class="woocommerce-address-fields__field-wrapper">
 			<?php
@@ -54,9 +55,8 @@ if ( '' !== $form_error ) {
 			?>
 		</div>
 		<p>
-			<input type="hidden" name="action" value="perfportal_customer_site_save">
-			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
-			<input type="hidden" name="customer" value="<?php echo esc_attr( (string) $customer ); ?>">
+			<input type="hidden" name="perfportal_action" value="save">
+			<input type="hidden" name="perfportal_nonce" value="<?php echo esc_attr( $nonce ); ?>">
 			<input type="hidden" name="perfportal_site_id" value="<?php echo esc_attr( (string) $site_id ); ?>">
 			<button type="submit" class="button button-primary" name="perfportal_save" value="1"><?php esc_html_e( 'Save job site', 'performant-customer-portal-for-woocommerce' ); ?></button>
 			<a href="<?php echo esc_url( $cancel_url ); ?>"><?php esc_html_e( 'Cancel', 'performant-customer-portal-for-woocommerce' ); ?></a>

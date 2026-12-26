@@ -418,13 +418,13 @@ The screen is a hidden admin page under WooCommerce, `admin.php?page=perfportal-
 - *Caps and states:* F1's 200 per customer and 100,000 per store apply. Empty: "<Customer name> hasn't added any job sites yet." and "Add a job site". At the cap: "This customer has 200 job sites. Only job sites with no orders in the store's records can be removed."
 - *Cache:* the screen sends WordPress's no-cache headers (`nocache_headers()`) and defines `DONOTCACHEPAGE`, as F1's pages do.
 - *Leaves out:* moving a job site to another customer (each has one owner, §7); bulk actions; any record of who changed what (that would be a new kind of data); reading the customer's orders beyond F1's counts.
-- [ ] Given sam (shop manager) opens order #104 of alice, then the meta box links "Edit this customer's job sites", and the link opens alice's job sites, not bob's.
-- [ ] Given sam saves a new job site "Pier 3" for alice, then it appears in alice's My Account → Job sites and at her checkout, and order #104's link, addresses and totals are unchanged.
-- [ ] Given sam archives alice's job site 7, then alice's checkout no longer offers it, and its page still lists its orders.
-- [ ] Given job site 7 has a linked order, when sam posts `remove` for it, then the F1 "can't be removed" text is shown and nothing is deleted.
-- [ ] Given sam opens the screen with `customer=` set to bob and posts an edit for alice's job site 7, then "Job site not found." is shown and job site 7 is unchanged.
-- [ ] Given alice, bob or a logged-out visitor opens the staff screen or posts to it, then WordPress refuses it (its login form or "Sorry, you are not allowed to access this page."), with no job site data in the response, and nothing changes.
-- [ ] Given sam posts with an expired nonce, then "This page has expired. Please try again." is shown and nothing changes.
+- [x] Given sam (shop manager) opens order #104 of alice, then the meta box links "Edit this customer's job sites", and the link opens alice's job sites, not bob's.
+- [x] Given sam saves a new job site "Pier 3" for alice, then it appears in alice's My Account → Job sites and at her checkout, and order #104's link, addresses and totals are unchanged.
+- [x] Given sam archives alice's job site 7, then alice's checkout no longer offers it, and its page still lists its orders.
+- [x] Given job site 7 has a linked order, when sam posts `remove` for it, then the F1 "can't be removed" text is shown and nothing is deleted.
+- [x] Given sam opens the screen with `customer=` set to bob and posts an edit for alice's job site 7, then "Job site not found." is shown and job site 7 is unchanged.
+- [x] Given alice, bob or a logged-out visitor opens the staff screen or posts to it, then WordPress refuses it (its login form or "Sorry, you are not allowed to access this page."), with no job site data in the response, and nothing changes.
+- [x] Given sam posts with an expired nonce, then "This page has expired. Please try again." is shown and nothing changes.
 
 ## 9. Design
 

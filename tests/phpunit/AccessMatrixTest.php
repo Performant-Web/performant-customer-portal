@@ -14,6 +14,8 @@ use Performant\CustomerPortal\Account\SiteImport;
 use Performant\CustomerPortal\Account\SiteForms;
 use Performant\CustomerPortal\Account\SitesPage;
 use Performant\CustomerPortal\SiteCsv;
+use Performant\CustomerPortal\Admin\CustomerSiteForms;
+use Performant\CustomerPortal\Admin\CustomerSites;
 use Performant\CustomerPortal\Admin\OrderScreen;
 use Performant\CustomerPortal\Admin\OrdersFilter;
 use Performant\CustomerPortal\Admin\Screen;
@@ -210,6 +212,80 @@ class AccessMatrixTest extends PortalPageTestCase {
 			$site = SiteRepository::find_for_customer( $this->ids['sites']['smith'], $this->alice );
 			$this->assertSame( 'Changed by alice', $site['name'] );
 			$this->assertNotNull( $site );
+		}
+	}
+
+	/**
+	 * The F11 staff screen for alice (`customer=` alice, and bob's id): who may see it and what it shows.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_staff_screen( string $who ) {
+		get_userdata( $this->ids['users']['sam'] )->add_cap( 'edit_shop_orders' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's capability.
+		$this->act_as( $who );
+		$smith = (string) $this->ids['sites']['smith'];
+		$bob   = (string) $this->ids['users']['bob'];
+		$alice = (string) $this->alice;
+		$edit  = array(
+			'view' => 'edit',
+			'site' => $smith,
+		);
+		if ( 'sam' !== $who ) {
+			$this->assertFalse( current_user_can( CustomerSites::CAP ) );
+			foreach ( array( $alice, $bob ) as $customer ) {
+				$html = '';
+				try {
+					$html = $this->capture( fn() => CustomerSites::render( array( 'customer' => $customer ) + $edit ) );
+					$this->fail( 'The staff screen was shown to ' . $who );
+				} catch ( WPDieException $e ) {
+					$this->assertStringNotContainsString( 'Smith residence', $e->getMessage() );
+				}
+				$this->assertStringNotContainsString( 'Smith residence', $html );
+			}
+			return;
+		}
+		$list = $this->capture( fn() => CustomerSites::render( array( 'customer' => $alice ) ) );
+		$this->assertStringContainsString( 'Smith residence', $list );
+		$this->assertStringNotContainsString( 'Bob depot', $list );
+		$other = $this->capture( fn() => CustomerSites::render( array( 'customer' => $bob ) + $edit ) );
+		$this->assertStringContainsString( 'Job site not found.', $other );
+		$this->assertStringNotContainsString( 'Smith residence', $other );
+		$this->assertStringNotContainsString( 'Oak St', $other );
+	}
+
+	/**
+	 * The F11 POST actions: refused users change nothing; sam with bob's id in `customer=` finds nothing of alice's.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_staff_post_actions( string $who ) {
+		get_userdata( $this->ids['users']['sam'] )->add_cap( 'edit_shop_orders' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's capability.
+		$this->act_as( $who );
+		$bob = $this->ids['users']['bob'];
+		foreach ( array( 'save', 'archive', 'restore', 'remove' ) as $action ) {
+			$before = $this->snapshot();
+			$post   = array(
+				'perfportal_action'  => $action,
+				'perfportal_site_id' => (string) $this->ids['sites']['smith'],
+				'perfportal_name'    => 'Changed by ' . $who,
+				'perfportal_nonce'   => wp_create_nonce( CustomerSites::nonce_action( $this->alice, $action ) ),
+			);
+			if ( 'sam' === $who ) {
+				$post['perfportal_nonce'] = wp_create_nonce( CustomerSites::nonce_action( $bob, $action ) );
+				$result                   = CustomerSiteForms::handle( $bob, $post );
+				$this->assertSame( 'Job site not found.', $result['notice'], $action );
+			} else {
+				$_POST                     = $post;
+				$_GET['customer']          = (string) $this->alice;
+				$_SERVER['REQUEST_METHOD'] = 'POST';
+				CustomerSiteForms::maybe_handle();
+				unset( $_POST, $_GET['customer'] );
+				$_SERVER['REQUEST_METHOD'] = 'GET';
+				$this->assertNull( CustomerSiteForms::pending(), "$who $action" );
+			}
+			$this->assertSame( $before, $this->snapshot(), "$who $action changed something" );
 		}
 	}
 

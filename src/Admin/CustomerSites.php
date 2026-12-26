@@ -87,13 +87,13 @@ final class CustomerSites {
 	/**
 	 * Print the page.
 	 *
-	 * @param array<string,string>|null $request Query args; the request's own when null.
+	 * @param mixed $request Query args as an array; anything else (WordPress passes an empty string to menu page callbacks) means the request's own.
 	 */
-	public static function render( ?array $request = null ): void {
+	public static function render( $request = null ): void {
 		if ( ! current_user_can( self::CAP ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'performant-customer-portal-for-woocommerce' ), '', array( 'response' => 403 ) );
 		}
-		$request  = $request ?? wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification -- Read-only page.
+		$request  = is_array( $request ) ? $request : wp_unslash( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification -- Read-only page.
 		$customer = absint( $request['customer'] ?? 0 );
 		$user     = $customer > 0 ? get_userdata( $customer ) : false;
 		echo '<div class="wrap">';

@@ -16,7 +16,7 @@ use Performant\CustomerPortal\SiteRepository;
 use Performant\CustomerPortal\SiteValidator;
 
 /**
- * Reads only (part 1): resolves the customer from the request, then hands scoped data to the templates.
+ * Resolves the customer from the request, then hands scoped data to the templates; CustomerSiteForms does the writes.
  */
 final class CustomerSites {
 
@@ -46,6 +46,7 @@ final class CustomerSites {
 		);
 		if ( $hook ) {
 			add_action( 'load-' . $hook, array( NoCache::class, 'send' ) );
+			add_action( 'load-' . $hook, array( CustomerSiteForms::class, 'maybe_handle' ) );
 		}
 	}
 
@@ -54,6 +55,16 @@ final class CustomerSites {
 	 */
 	public static function hide_menu_item(): void {
 		remove_submenu_page( 'woocommerce', self::PAGE );
+	}
+
+	/**
+	 * The nonce action for one action on one customer's job sites, so a nonce made for another customer or action fails.
+	 *
+	 * @param int    $customer Customer user id.
+	 * @param string $action   save, archive, restore or remove.
+	 */
+	public static function nonce_action( int $customer, string $action ): string {
+		return self::NONCE . '|' . $customer . '|' . $action;
 	}
 
 	/**
@@ -106,10 +117,16 @@ final class CustomerSites {
 	 * @param array<string,mixed> $request  Query args.
 	 */
 	private static function route( int $customer, string $name, array $request ): void {
-		$view = (string) ( $request['view'] ?? '' );
+		$view    = (string) ( $request['view'] ?? '' );
+		$pending = CustomerSiteForms::pending();
 		/* translators: %s: the customer's name. */
 		echo '<h1>' . esc_html( sprintf( __( 'Job sites for %s', 'performant-customer-portal-for-woocommerce' ), $name ) ) . '</h1>';
-		if ( 'new' === $view ) {
+		self::print_notice( $customer, $request );
+		if ( null !== $pending ) {
+			// A refused save: the same form, with what was entered and each error beside its field.
+			$site = $pending['site'] > 0 ? SiteRepository::find_for_customer( (int) $pending['site'], $customer ) : null;
+			self::render_form( $customer, $site, $pending['values'], $pending['errors'], $pending['form_error'] );
+		} elseif ( 'new' === $view ) {
 			self::render_form( $customer, null );
 		} elseif ( 'edit' === $view ) {
 			$site = SiteRepository::find_for_customer( absint( $request['site'] ?? 0 ), $customer );
@@ -124,6 +141,19 @@ final class CustomerSites {
 			}
 		} else {
 			self::render_list( $customer, $name, 'archived' === $view ? 'archived' : 'active', max( 1, absint( $request['paged'] ?? 1 ) ) );
+		}
+	}
+
+	/**
+	 * Print the notice a redirect named by code; an unknown code prints nothing.
+	 *
+	 * @param int                 $customer Customer user id.
+	 * @param array<string,mixed> $request  Query args.
+	 */
+	private static function print_notice( int $customer, array $request ): void {
+		$notice = CustomerSiteForms::notice( (string) ( $request['perfportal_notice'] ?? '' ), $customer, absint( $request['site'] ?? 0 ) );
+		if ( $notice ) {
+			echo '<div class="notice notice-' . esc_attr( $notice['type'] ) . ' is-dismissible"><p>' . esc_html( $notice['text'] ) . '</p></div>';
 		}
 	}
 
@@ -154,13 +184,28 @@ final class CustomerSites {
 				'archived_count' => $counts['archived'],
 				'at_cap'         => $counts['total'] >= $cap,
 				'cap'            => $cap,
-				'nonce'          => wp_create_nonce( self::NONCE ),
+				'nonces'         => self::nonces( $customer ),
+				'action_url'     => self::url( $customer ),
 			)
 		);
 	}
 
 	/**
-	 * Draw the add or edit form. The values, errors and form error let the next issue show a refused save.
+	 * One nonce per action, each keyed to the customer.
+	 *
+	 * @param int $customer Customer user id.
+	 * @return array<string,string>
+	 */
+	private static function nonces( int $customer ): array {
+		$nonces = array();
+		foreach ( array( 'save', 'archive', 'restore', 'remove' ) as $action ) {
+			$nonces[ $action ] = wp_create_nonce( self::nonce_action( $customer, $action ) );
+		}
+		return $nonces;
+	}
+
+	/**
+	 * Draw the add or edit form. The values, errors and form error show a refused save.
 	 *
 	 * @param int                       $customer   Customer user id.
 	 * @param array<string,mixed>|null  $site       The job site being edited, null for a new one.
@@ -192,7 +237,8 @@ final class CustomerSites {
 				'site_id'    => $site ? (int) $site['id'] : 0,
 				'form_error' => $form_error,
 				'cancel_url' => self::url( $customer ),
-				'nonce'      => wp_create_nonce( self::NONCE ),
+				'nonce'      => wp_create_nonce( self::nonce_action( $customer, 'save' ) ),
+				'action_url' => self::url( $customer ),
 			)
 		);
 	}

@@ -18,7 +18,8 @@
  * @var int                                                $archived_count Archived job sites.
  * @var bool                                               $at_cap         Whether the customer has reached the cap.
  * @var int                                                $cap            The customer cap.
- * @var string                                             $nonce          Nonce for the action forms.
+ * @var array<string,string>                               $nonces         Nonce for each action, keyed to the customer.
+ * @var string                                             $action_url     The page's own address, where the forms post.
  */
 
 use Performant\CustomerPortal\Admin\CustomerSites;
@@ -92,11 +93,10 @@ $perfportal_list_url = CustomerSites::url( $customer, $perfportal_archived ? arr
 							<a class="button" href="<?php echo esc_url( CustomerSites::url( $customer, array( 'view' => 'edit', 'site' => (string) $perfportal_id ) ) ); ?>"><?php esc_html_e( 'Edit', 'performant-customer-portal-for-woocommerce' ); ?></a>
 						<?php endif; ?>
 						<?php foreach ( $perfportal_acts as $perfportal_action => $perfportal_label ) : ?>
-							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline">
-								<input type="hidden" name="action" value="perfportal_customer_site_<?php echo esc_attr( $perfportal_action ); ?>">
-								<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
-								<input type="hidden" name="customer" value="<?php echo esc_attr( (string) $customer ); ?>">
-								<input type="hidden" name="site" value="<?php echo esc_attr( (string) $perfportal_id ); ?>">
+							<form method="post" action="<?php echo esc_url( $action_url ); ?>" style="display:inline">
+								<input type="hidden" name="perfportal_action" value="<?php echo esc_attr( $perfportal_action ); ?>">
+								<input type="hidden" name="perfportal_nonce" value="<?php echo esc_attr( $nonces[ $perfportal_action ] ); ?>">
+								<input type="hidden" name="perfportal_site_id" value="<?php echo esc_attr( (string) $perfportal_id ); ?>">
 								<button type="submit" class="button"><?php echo esc_html( $perfportal_label ); ?></button>
 							</form>
 						<?php endforeach; ?>

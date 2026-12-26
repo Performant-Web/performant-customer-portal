@@ -53,6 +53,44 @@ test.describe( 'Naive page cache', () => {
 		}
 	} );
 
+	// F9: the export is a POST, which the lab's cache never stores, so this checks what a real cache would see: the
+	// response says no-store and private, and the customers who ask next get their own file and the visitor the login form.
+	test( "alice's export is never served to the next user", async ( { browser } ) => {
+		test.setTimeout( 200_000 );
+		const exportAs = async ( who: string ) => {
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+			await page.goto( '/my-account/job-sites/?exportcheck=' + who, { waitUntil: 'domcontentloaded' } );
+			const nonce = await page.locator( 'input[name="perfportal_nonce"]' ).first().inputValue();
+			const response = await context.request.post( '/my-account/job-sites/', { form: { perfportal_action: 'export', perfportal_nonce: nonce } } );
+			const result = { headers: response.headers(), body: await response.text() };
+			await context.close();
+			return result;
+		};
+
+		const alice = await exportAs( 'alice' );
+		expect( alice.headers[ 'content-type' ] ).toContain( 'text/csv' );
+		expect( alice.headers[ 'cache-control' ] ).toContain( 'no-store' );
+		expect( alice.headers[ 'cache-control' ] ).toContain( 'private' );
+		expect( alice.body ).toContain( 'Smith residence' );
+
+		for ( const [ who, own ] of [ [ 'bob', 'Bob depot' ], [ 'sam', 'Sam shed' ] ] ) {
+			const next = await exportAs( who );
+			expect( next.body, who ).toContain( own );
+			expect( next.body, who ).not.toContain( 'Smith residence' );
+		}
+
+		const visitor = await portalContext( browser, null );
+		const page = await visitor.newPage();
+		await page.goto( '/my-account/job-sites/?exportcheck=visitor', { waitUntil: 'domcontentloaded' } );
+		await expect( page.locator( 'form.woocommerce-form-login' ) ).toBeVisible();
+		expect( await page.content() ).not.toContain( 'Smith residence' );
+		const posted = await visitor.request.post( '/my-account/job-sites/', { form: { perfportal_action: 'export', perfportal_nonce: 'x' } } );
+		expect( posted.headers()[ 'content-type' ] ?? '' ).not.toContain( 'text/csv' );
+		expect( await posted.text() ).not.toContain( 'Smith residence' );
+		await visitor.close();
+	} );
+
 	test( 'the lab itself: a logged-out page is served from the cache on its second load', async ( { browser, requestUtils } ) => {
 		const lab = await requestUtils.createPage( { title: 'Lab page', content: 'Nothing private here.', status: 'publish' } );
 		const visitor = ( await portalContext( browser, null ) ).request;

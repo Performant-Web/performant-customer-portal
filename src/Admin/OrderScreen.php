@@ -126,6 +126,7 @@ final class OrderScreen {
 			$list = 'shop_order' === self::screen_id() ? admin_url( 'edit.php?post_type=shop_order' ) : admin_url( 'admin.php?page=wc-orders' );
 			printf( '<p><a href="%s">%s</a></p>', esc_url( add_query_arg( OrdersFilter::PARAM, rawurlencode( '#' . $selected ), $list ) ), esc_html__( "Show this job site's orders", 'performant-customer-portal-for-woocommerce' ) );
 		}
+		printf( '<p><a href="%s">%s</a></p>', esc_url( CustomerSites::url( $customer ) ), esc_html__( "Edit this customer's job sites", 'performant-customer-portal-for-woocommerce' ) );
 	}
 
 	/**

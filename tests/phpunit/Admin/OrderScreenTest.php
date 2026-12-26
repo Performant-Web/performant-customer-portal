@@ -259,9 +259,26 @@ class OrderScreenTest extends WP_UnitTestCase {
 		$guest = $this->box( $this->order( 0 ) );
 		$this->assertStringContainsString( "Guest orders can't have a job site.", html_entity_decode( $guest, ENT_QUOTES ) );
 		$this->assertStringNotContainsString( '<select', $guest );
+		$this->assertStringNotContainsString( 'perfportal-customer-sites', $guest );
 
 		$new = $this->box( $this->order( 0, 'auto-draft' ) );
 		$this->assertStringContainsString( 'Save the order with its customer first, then choose a job site.', $new );
 		$this->assertStringNotContainsString( '<select', $new );
+		$this->assertStringNotContainsString( 'perfportal-customer-sites', $new );
+	}
+
+	/**
+	 * One case per storage.
+	 *
+	 * @dataProvider storages
+	 * @param bool $hpos Whether HPOS is on.
+	 * @param bool $sync Whether compatibility sync is on.
+	 */
+	public function test_box_links_to_the_orders_customers_job_sites( bool $hpos, bool $sync ) {
+		$this->storage( $hpos, $sync );
+		$html = $this->box( $this->order( 21 ) );
+		$this->assertStringContainsString( 'page=perfportal-customer-sites&#038;customer=21', $html );
+		$this->assertStringNotContainsString( 'customer=22', $html );
+		$this->assertStringContainsString( "Edit this customer's job sites", html_entity_decode( $html, ENT_QUOTES ) );
 	}
 }

@@ -23,6 +23,10 @@ Job site in order emails: with "Show the job site in order emails" on, WooCommer
 
 After an order for a job site, WooCommerce may save that job site's address as the customer's delivery address in My account > Addresses. The next checkout opens with "No job site" selected; choose the job site again to fill the delivery address.
 
+= Can shop staff change a customer's job sites? =
+
+Yes. On an order with a customer, the Job site box has an "Edit this customer's job sites" link. It opens a screen where shop staff can add, edit, archive, restore and remove that customer's job sites, under the same rules as My Account. The customer sees the change on their next visit. No order changes.
+
 = How do I get help? =
 
 Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Diagnostics block and paste it into the support forum. It holds settings, versions and counts, and no customer names, addresses or emails.
@@ -31,6 +35,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 
 = 0.1.0 =
 * In development.
+* Shop staff can add, edit, archive, restore and remove a customer's job sites, from the order screen.
 * Filter WooCommerce → Orders by job site (high-performance and posts order storage): type the start of a job site's name or reference, or `#<id>`; the order screen's Job site box links to that job site's orders.
 * The Store API checkout accepts a `new_site` (name and reference) and saves the order's delivery address as a job site, with the same checks as the classic checkout; a refusal stops the order with a message. The Checkout block's control comes next.
 * Import job sites: customers add job sites from a CSV file in My Account. The whole file is checked first and nothing is added unless every row passes.

@@ -10,6 +10,7 @@ namespace Performant\CustomerPortal\Tests;
 use Performant\CustomerPortal\Account\SiteForms;
 use Performant\CustomerPortal\Account\SiteOrdersPage;
 use Performant\CustomerPortal\Account\SitesPage;
+use Performant\CustomerPortal\Admin\OrdersFilter;
 use Performant\CustomerPortal\Admin\Screen;
 use Performant\CustomerPortal\Jobs\RepairJob;
 use Performant\CustomerPortal\Lifecycle;
@@ -160,6 +161,47 @@ class LargeFixtureTest extends WP_UnitTestCase {
 		$m = $this->measure( array( Screen::class, 'render' ) );
 		$this->assertStringContainsString( 'Customer Portal', $m['html'] );
 		$this->assertLessThanOrEqual( 6, $m['queries'] );
+	}
+
+	public function test_the_orders_list_filtered_by_a_big_job_site() {
+		$sam = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$sam->add_cap( 'edit_shop_orders' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's capability.
+		wp_set_current_user( $sam->ID );
+		$GLOBALS['current_screen'] = \WP_Screen::get( 'edit-shop_order' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- is_admin() without firing current_screen.
+		$_GET                      = array( OrdersFilter::PARAM => 'Big site' ); // phpcs:ignore WordPress.Security.NonceVerification
+		OrdersFilter::reset();
+		OrdersFilter::register();
+		$this->assertSame( 'many', OrdersFilter::current()['state'] ?? '' );
+		$_GET = array( OrdersFilter::PARAM => '#' . self::$ids['big_site'] ); // phpcs:ignore WordPress.Security.NonceVerification
+		OrdersFilter::reset();
+		// Ours are the job site lookups; the join rides on WooCommerce's own list query (and its count).
+		$lookups = 0;
+		$count   = function ( $sql ) use ( &$lookups ) {
+			$lookups += false !== strpos( $sql, Lifecycle::sites_table() ) ? 1 : 0;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$m = $this->measure(
+			function () {
+				OrdersFilter::render_box();
+				$query = array(
+					'limit'    => 20,
+					'paginate' => true,
+					'type'     => 'shop_order',
+					'return'   => 'ids',
+				);
+				$args  = apply_filters( 'woocommerce_shop_order_list_table_prepare_items_query_args', $query ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- WooCommerce's hook, as the list fires it.
+				echo count( wc_get_orders( $args )->orders ) . ' listed';
+			}
+		);
+		remove_filter( 'query', $count );
+		remove_all_filters( 'woocommerce_shop_order_list_table_prepare_items_query_args' );
+		remove_all_filters( 'woocommerce_orders_table_query_clauses' );
+		$_GET                      = array();
+		$GLOBALS['current_screen'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+		OrdersFilter::reset();
+		$this->assertStringContainsString( '20 listed', $m['html'] );
+		$this->assertSame( 1, $lookups );
 	}
 
 	/**

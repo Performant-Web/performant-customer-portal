@@ -15,6 +15,7 @@ use Performant\CustomerPortal\Account\SiteForms;
 use Performant\CustomerPortal\Account\SitesPage;
 use Performant\CustomerPortal\SiteCsv;
 use Performant\CustomerPortal\Admin\OrderScreen;
+use Performant\CustomerPortal\Admin\OrdersFilter;
 use Performant\CustomerPortal\Admin\Screen;
 use Performant\CustomerPortal\Checkout\BlockIntegration;
 use Performant\CustomerPortal\Checkout\BlockScripts;
@@ -699,5 +700,41 @@ class AccessMatrixTest extends PortalPageTestCase {
 		$_POST = array();
 		$this->assertSame( $before, $this->snapshot() );
 		$this->assertContains( "That job site belongs to another customer, so the order's job site wasn't changed.", \WC_Admin_Meta_Boxes::$meta_box_errors );
+	}
+
+	/**
+	 * The v0.2 row "the Orders list with perfportal_site" (SPEC §12): sam filters; the others run nothing of ours.
+	 *
+	 * @dataProvider columns
+	 * @param string $who Column.
+	 */
+	public function test_orders_list_with_site_filter( string $who ) {
+		get_userdata( $this->ids['users']['sam'] )->add_cap( 'edit_shop_orders' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's.
+		$this->act_as( $who );
+		$GLOBALS['current_screen'] = \WP_Screen::get( 'edit-shop_order' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- is_admin() without firing current_screen.
+		$_GET                      = array( OrdersFilter::PARAM => 'Smith' ); // phpcs:ignore WordPress.Security.NonceVerification
+		OrdersFilter::reset();
+		$ours  = 0;
+		$count = function ( $sql ) use ( &$ours ) {
+			$ours += false !== strpos( $sql, Lifecycle::sites_table() ) ? 1 : 0;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$filter = OrdersFilter::current();
+		$html   = $this->capture( array( OrdersFilter::class, 'render_box' ) );
+		remove_filter( 'query', $count );
+		$_GET                      = array();
+		$GLOBALS['current_screen'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+		OrdersFilter::reset();
+		if ( 'sam' === $who ) {
+			$this->assertSame( 'ok', $filter['state'] ?? '' );
+			$this->assertContains( 'Smith residence', array_column( $filter['sites'], 'name' ) );
+			$this->assertStringContainsString( 'Job site: Smith', $html );
+			$this->assertSame( 1, $ours );
+			return;
+		}
+		$this->assertNull( $filter );
+		$this->assertSame( '', $html );
+		$this->assertSame( 0, $ours );
 	}
 }

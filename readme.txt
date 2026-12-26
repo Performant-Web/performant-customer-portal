@@ -31,6 +31,7 @@ Open WooCommerce > Customer Portal (or Tools > Site Health > Info), copy the Dia
 
 = 0.1.0 =
 * In development.
+* Filter WooCommerce → Orders by job site (high-performance and posts order storage): type the start of a job site's name or reference, or `#<id>`; the order screen's Job site box links to that job site's orders.
 * The Store API checkout accepts a `new_site` (name and reference) and saves the order's delivery address as a job site, with the same checks as the classic checkout; a refusal stops the order with a message. The Checkout block's control comes next.
 * Import job sites: customers add job sites from a CSV file in My Account. The whole file is checked first and nothing is added unless every row passes.
 * The link repair: a background job that deletes or corrects order links that drifted (an order deleted or moved to another customer, a job site removed), and starts by itself on activation when links exist.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import type { Page } from '@playwright/test';
 import { clearPortal, portalContext, seedPortal, type PortalIds } from './utils/portal-lab';
@@ -322,5 +323,116 @@ test.describe( 'Access matrix: staff job-sites screen (F11, v0.2)', () => {
 		await page.goto( `/my-account/job-sites/${ ids.sites.smith }/edit/`, { waitUntil: 'domcontentloaded' } );
 		await expect( page.locator( '#perfportal_name' ) ).toHaveValue( 'Smith residence' );
 		await alice.close();
+	} );
+} );
+
+const CSV_HEADER = 'name,address_1,city,state,postcode,country\n';
+const csvOf = ( name: string ) => ( { name: 'new-sites.csv', mimeType: 'text/csv', buffer: Buffer.from( `${ CSV_HEADER }${ name },9 Elm St,Toronto,ON,M4C 1A1,CA\n` ) } );
+
+// The v0.2 pages (SPEC §12): job-sites/import/ and the export POST, and WooCommerce → Orders with perfportal_site.
+// The server routes are AccessMatrixTest's (PHPUnit); these are the page rows, each as the four users.
+test.describe( 'Access matrix: import, export and the Orders filter (F9, F10, v0.2)', () => {
+	test.setTimeout( 300_000 );
+
+	let ids: PortalIds;
+	const orderRow = ( id: number ) => `#the-list tr#order-${ id }, #the-list tr#post-${ id }`;
+	const ordersList = '/wp-admin/admin.php?page=wc-orders&perfportal_site=Smith';
+
+	test.beforeAll( async ( { requestUtils } ) => {
+		await setPluginStatus( requestUtils, 'active' );
+		wpCli( 'rewrite flush' );
+		ids = seedPortal();
+		wpCli( `eval 'get_userdata( ${ ids.users.sam } )->add_cap( "edit_shop_orders" );'` );
+	} );
+
+	test.afterAll( () => clearPortal() );
+
+	test( 'a logged-out visitor gets the login form from the import page, and an import or export POST changes and returns nothing', async ( { browser } ) => {
+		const context = await portalContext( browser, null );
+		const page = await context.newPage();
+		await page.goto( '/my-account/job-sites/import/', { waitUntil: 'domcontentloaded' } );
+		await expect( page.locator( 'form.woocommerce-form-login' ) ).toBeVisible();
+		await expect( page.locator( '#perfportal_file' ) ).toHaveCount( 0 );
+		await expectNoAliceSite( page, 'import page, logged out' );
+
+		const before = wpCli( 'eval \'global $wpdb; echo $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}perfportal_sites" );\'' );
+		const export_ = await context.request.post( '/my-account/job-sites/', { form: { perfportal_action: 'export', perfportal_nonce: 'x' } } );
+		expect( export_.headers()[ 'content-type' ] ?? '' ).not.toContain( 'text/csv' );
+		expect( await export_.text() ).not.toContain( 'Smith residence' );
+		await context.request.post( '/my-account/job-sites/import/', { multipart: { perfportal_action: 'import', perfportal_nonce: 'x', perfportal_file: csvOf( 'Visitor import' ) } } );
+		expect( wpCli( 'eval \'global $wpdb; echo $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}perfportal_sites" );\'' ) ).toBe( before );
+		await context.close();
+	} );
+
+	for ( const who of [ 'bob', 'sam', 'alice' ] as const ) {
+		test( `${ who } imports into and exports from his own job sites only`, async ( { browser } ) => {
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+			await page.goto( '/my-account/job-sites/import/', { waitUntil: 'domcontentloaded' } );
+			await page.locator( '#perfportal_file' ).setInputFiles( csvOf( `Imported by ${ who }` ) );
+			await page.getByRole( 'button', { name: 'Import job sites' } ).click();
+			await expect( page.getByText( '1 job site imported.' ) ).toBeVisible();
+			await expect( page.getByText( `Imported by ${ who }` ) ).toBeVisible();
+			if ( who !== 'alice' ) {
+				await expectNoAliceSite( page, `${ who } after his import` );
+			}
+
+			const [ download ] = await Promise.all( [ page.waitForEvent( 'download' ), page.getByRole( 'button', { name: 'Export job sites' } ).click() ] );
+			const file = readFileSync( ( await download.path() ) as string, 'utf8' );
+			expect( file ).toContain( `Imported by ${ who }` );
+			for ( const other of [ 'bob', 'sam', 'alice' ].filter( ( n ) => n !== who ) ) {
+				expect( file ).not.toContain( `Imported by ${ other }` );
+			}
+			if ( who !== 'alice' ) {
+				expect( file ).not.toContain( 'Smith residence' );
+			}
+			await context.close();
+		} );
+	}
+
+	test( "alice's list holds only her own imports, not bob's or sam's", async ( { browser } ) => {
+		const context = await portalContext( browser, 'alice' );
+		const page = await context.newPage();
+		await page.goto( '/my-account/job-sites/', { waitUntil: 'domcontentloaded' } );
+		const html = await page.content();
+		expect( html ).toContain( 'Smith residence' );
+		expect( html ).not.toContain( 'Imported by bob' );
+		expect( html ).not.toContain( 'Imported by sam' );
+		await context.close();
+	} );
+
+	test( 'the Orders list with perfportal_site: the visitor is sent to log in and nothing of ours runs', async ( { browser } ) => {
+		const context = await portalContext( browser, null );
+		const page = await context.newPage();
+		await page.goto( ordersList, { waitUntil: 'domcontentloaded' } );
+		await expect( page.locator( '#loginform' ) ).toBeVisible();
+		await expect( page.locator( '.perfportal-chip, #perfportal-site-filter' ) ).toHaveCount( 0 );
+		await expectNoAliceSite( page, 'Orders list, logged out' );
+		await context.close();
+	} );
+
+	for ( const who of [ 'bob', 'alice' ] as const ) {
+		test( `the Orders list with perfportal_site as ${ who } is refused by WooCommerce, with no list and no job site`, async ( { browser } ) => {
+			const context = await portalContext( browser, who );
+			const page = await context.newPage();
+			await page.goto( ordersList, { waitUntil: 'domcontentloaded' } );
+			// WooCommerce keeps customers out of wp-admin (it shows them My Account): nothing of ours or of the list is there.
+			await expect( page.locator( '#the-list, .perfportal-chip, #perfportal-site-filter' ) ).toHaveCount( 0 );
+			await expectNoAliceSite( page, `Orders list, ${ who }` );
+			await context.close();
+		} );
+	}
+
+	test( "sam's Orders list with perfportal_site is filtered to alice's linked orders, not bob's", async ( { browser } ) => {
+		const context = await portalContext( browser, 'sam' );
+		const page = await context.newPage();
+		await page.goto( ordersList, { waitUntil: 'domcontentloaded' } );
+		await expect( page.getByText( 'Job site: Smith' ) ).toBeVisible();
+		await expect( page.locator( '#the-list tr' ).first() ).toBeVisible();
+		await expect( page.locator( orderRow( ids.orders.alice[ 0 ] ) ) ).toHaveCount( 1 );
+		for ( const id of ids.orders.bob ) {
+			await expect( page.locator( orderRow( id ) ) ).toHaveCount( 0 );
+		}
+		await context.close();
 	} );
 } );

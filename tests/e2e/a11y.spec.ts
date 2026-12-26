@@ -52,6 +52,21 @@ test.describe( 'Accessibility (F1, F6)', () => {
 		await context.close();
 	} );
 
+	// F9: the import page, then the same page after a refused file (SPEC §8, §12).
+	test( 'the import page and its error state after a refused file (F9)', async ( { browser } ) => {
+		const context = await portalContext( browser, 'alice' );
+		const page = await context.newPage();
+		const response = await page.goto( '/my-account/job-sites/import/', { waitUntil: 'load' } );
+		expect( response?.status() ).toBe( 200 );
+		expect( await seriousViolations( page, '.woocommerce-MyAccount-content' ), 'import page' ).toEqual( [] );
+
+		await page.locator( '#perfportal_file' ).setInputFiles( { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from( 'not a csv' ) } );
+		await page.getByRole( 'button', { name: 'Import job sites' } ).click();
+		await expect( page.getByRole( 'alert' ) ).toContainText( /This file can.t be imported/ );
+		expect( await seriousViolations( page, '.woocommerce-MyAccount-content' ), 'import page, after a refused file' ).toEqual( [] );
+		await context.close();
+	} );
+
 	test( 'WooCommerce → Customer Portal', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'admin.php', 'page=performant-customer-portal' );
 		expect( await seriousViolations( page, '#wpbody-content .wrap' ) ).toEqual( [] );

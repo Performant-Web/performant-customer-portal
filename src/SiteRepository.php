@@ -150,6 +150,39 @@ final class SiteRepository {
 	}
 
 	/**
+	 * Job sites for staff's Orders-list filter (F10), across all customers, in one query. Admin only: not
+	 * customer-scoped, like owners(). "#<id>" is that job site; other text is a prefix of the name or reference.
+	 *
+	 * @param string $text  The typed text, already sanitized.
+	 * @param int    $limit At most this many rows.
+	 * @return array<int,array{id:int,customer_id:int,name:string,reference:string}>
+	 */
+	public static function match_for_staff( string $text, int $limit ): array {
+		$text = trim( $text );
+		if ( '' === $text || $limit < 1 || ! Lifecycle::ready() ) {
+			return array();
+		}
+		global $wpdb;
+		$table = Lifecycle::sites_table();
+		if ( preg_match( '/^#(\d+)$/', $text, $m ) ) {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, customer_id, name, reference FROM `{$table}` WHERE id = %d LIMIT %d", absint( $m[1] ), $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		} else {
+			$like = $wpdb->esc_like( $text ) . '%';
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, customer_id, name, reference FROM `{$table}` WHERE name LIKE %s OR reference LIKE %s ORDER BY name ASC, id ASC LIMIT %d", $like, $like, $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Our own table name.
+		}
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$out[] = array(
+				'id'          => (int) $row['id'],
+				'customer_id' => (int) $row['customer_id'],
+				'name'        => (string) $row['name'],
+				'reference'   => (string) $row['reference'],
+			);
+		}
+		return $out;
+	}
+
+	/**
 	 * Every job site on this site of the network (for the 100,000 cap).
 	 */
 	public static function store_count(): int {

@@ -122,6 +122,10 @@ final class OrderScreen {
 			printf( '<option value="%d"%s>%s</option>', (int) $site['id'], selected( $selected, (int) $site['id'], false ), esc_html( $label ) );
 		}
 		echo '</select>';
+		if ( $selected > 0 ) {
+			$list = 'shop_order' === self::screen_id() ? admin_url( 'edit.php?post_type=shop_order' ) : admin_url( 'admin.php?page=wc-orders' );
+			printf( '<p><a href="%s">%s</a></p>', esc_url( add_query_arg( OrdersFilter::PARAM, rawurlencode( '#' . $selected ), $list ) ), esc_html__( "Show this job site's orders", 'performant-customer-portal-for-woocommerce' ) );
+		}
 	}
 
 	/**

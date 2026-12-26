@@ -51,6 +51,7 @@ final class Plugin {
 
 		if ( is_admin() ) {
 			Admin\Screen::register();
+			Admin\CustomerSites::register();
 			Admin\OrderScreen::register();
 			Admin\OrdersFilter::register();
 		}

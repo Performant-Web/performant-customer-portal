@@ -164,6 +164,24 @@ class SiteSaverTest extends WP_UnitTestCase {
 		$this->assertSame( (string) wp_json_encode( $plain['order']->get_address( 'billing' ) ), (string) wp_json_encode( $placed['order']->get_address( 'billing' ) ) );
 	}
 
+	/**
+	 * A customer who leaves the box unticked, as the no-JavaScript form shows it, places the order with the fields empty.
+	 */
+	public function test_unticked_with_empty_fields_places_the_order_and_saves_no_site() {
+		$this->as_alice();
+		$placed = $this->submit(
+			array(
+				SiteSaver::TICK      => '0',
+				SiteSaver::NAME      => '',
+				SiteSaver::REFERENCE => '',
+			)
+		);
+		$this->assertSame( array(), $placed['errors'] );
+		$this->assertNotNull( $placed['order'] );
+		$this->assertSame( array(), $this->linked_sites( $placed['order']->get_id() ) );
+		$this->assertSame( array(), $this->sites( $this->alice ) );
+	}
+
 	public function test_refusals_place_no_order() {
 		$this->as_alice();
 		SiteRepository::insert(

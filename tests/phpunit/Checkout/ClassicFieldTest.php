@@ -268,6 +268,21 @@ class ClassicFieldTest extends WP_UnitTestCase {
 		$this->assertTrue( wp_script_is( ClassicField::HANDLE, 'enqueued' ) );
 	}
 
+	/**
+	 * Without JavaScript the fields stay visible, and the Job site name must not carry the HTML required attribute:
+	 * WooCommerce marks it with aria-required and a class, so an unticked box still places the order (SPEC F8).
+	 */
+	public function test_the_job_site_name_is_not_html_required_so_no_javascript_checkouts_place(): void {
+		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
+		Settings::forget_cache();
+		$this->shippable_cart();
+		wp_set_current_user( $this->alice );
+		$html = $this->html();
+		$this->assertSame( 1, preg_match( '/<input[^>]*name="perfportal_new_site_name"[^>]*>/', $html, $tag ), 'The name input is printed.' );
+		$this->assertDoesNotMatchRegularExpression( '/\srequired[\s>=]/', $tag[0] );
+		$this->assertStringContainsString( 'aria-required="true"', $tag[0] );
+	}
+
 	public function test_a_customer_with_job_sites_gets_the_select_and_the_control(): void {
 		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );
 		Settings::forget_cache();

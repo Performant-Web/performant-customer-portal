@@ -271,6 +271,10 @@ class ClassicFieldTest extends WP_UnitTestCase {
 	/**
 	 * Without JavaScript the fields stay visible, and the Job site name must not carry the HTML required attribute:
 	 * WooCommerce marks it with aria-required and a class, so an unticked box still places the order (SPEC F8).
+	 *
+	 * Source: WooCommerce 11.4.1, includes/wc-template-functions.php:3449-3457, woocommerce_form_field(): a required
+	 * field gets $args['custom_attributes']['aria-required'] = 'true' (line 3453) and the class validate-required
+	 * (line 3457); the input output at line 3578 prints ' aria-required="true"' and never the HTML required attribute.
 	 */
 	public function test_the_job_site_name_is_not_html_required_so_no_javascript_checkouts_place(): void {
 		update_option( Lifecycle::OPT_SETTINGS, array( 'checkout' => true ) );

@@ -166,6 +166,7 @@ class SiteSaverTest extends WP_UnitTestCase {
 
 	/**
 	 * A customer who leaves the box unticked, as the no-JavaScript form shows it, places the order with the fields empty.
+	 * Fails if SiteSaver acts on a posted tick of 0 or requires the name when unticked.
 	 */
 	public function test_unticked_with_empty_fields_places_the_order_and_saves_no_site() {
 		$this->as_alice();

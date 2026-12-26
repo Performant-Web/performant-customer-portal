@@ -181,7 +181,7 @@ class EdgeCasesTest extends PortalPageTestCase {
 		// What WooCommerce's order-again does: the same products back in the cart. The customer then chooses nothing.
 		$products = array();
 		foreach ( $original->get_items() as $item ) {
-			$products[] = $this->lab['simple'] + 0 * $item->get_product_id();
+			$products[] = $item->get_product_id();
 		}
 		$again = $this->place_classic( 0, $products );
 		$this->assertNotSame( $original->get_id(), $again->get_id() );

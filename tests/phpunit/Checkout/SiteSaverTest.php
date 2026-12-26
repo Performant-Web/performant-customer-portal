@@ -241,7 +241,9 @@ class SiteSaverTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->sites( $this->alice ) );
 		$this->assertSame( $this->linked_sites( $first['order']->get_id() ), $this->linked_sites( $again['order']->get_id() ) );
 
-		$this->submit( array( SiteSaver::TICK => '0' ) );
+		$unticked = $this->submit( array( SiteSaver::TICK => '0' ), null, null, $first['order']->get_id() );
+		$this->assertSame( $first['order']->get_id(), $unticked['order']->get_id(), 'WooCommerce resumes the order awaiting payment' );
+		$this->assertSame( array(), $this->linked_sites( $unticked['order']->get_id() ) );
 		$this->assertCount( 1, $this->sites( $this->alice ) );
 	}
 

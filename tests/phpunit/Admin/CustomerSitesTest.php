@@ -187,6 +187,34 @@ class CustomerSitesTest extends PortalPageTestCase {
 		$this->assertTrue( defined( 'DONOTCACHEPAGE' ) );
 	}
 
+	public function test_tables_not_ready_show_text_and_no_data() {
+		$this->smith( array( 'name' => 'Alice private yard' ) );
+		delete_option( Lifecycle::OPT_VERSION ); // The version option is what ready() reads; tear_down removes it again.
+		$html = html_entity_decode( $this->page( array( 'customer' => $this->alice ) ), ENT_QUOTES );
+		$this->assertStringContainsString( "Job sites aren't available right now. Please try again later.", $html );
+		$this->assertStringNotContainsString( 'Alice private yard', $html );
+		$this->assertStringNotContainsString( 'Job sites for ', $html );
+	}
+
+	public function test_edit_of_an_archived_site_shows_restore_notice_and_no_form() {
+		$id = $this->smith( array( 'name' => 'Old yard' ) );
+		SiteRepository::set_status( $id, $this->alice, 'archived' );
+		$html = html_entity_decode(
+			$this->page(
+				array(
+					'customer' => $this->alice,
+					'view'     => 'edit',
+					'site'     => $id,
+				)
+			),
+			ENT_QUOTES
+		);
+		$this->assertStringContainsString( 'Restore it to edit it.', $html );
+		$this->assertStringContainsString( 'Old yard', $html );
+		$this->assertStringNotContainsString( 'name="perfportal_name"', $html );
+		$this->assertStringNotContainsString( 'name="perfportal_reference"', $html );
+	}
+
 	public function test_menu_item_is_removed() {
 		global $submenu;
 		$submenu = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- A clean menu for the test.

@@ -30,7 +30,7 @@ It never adds a new login or account type, never changes an order's addresses, i
 
 1. Install and activate WooCommerce first, then install and activate Performant Customer Portal for WooCommerce.
 2. Customers find Job sites in My Account. The label and address the portal uses are set in WooCommerce > Customer Portal.
-3. For the Checkout block, open the Checkout page in the block editor once so the Job site block is inside the shipping address. WooCommerce does not add it to a page that already exists by itself.
+3. For the Checkout block, open the Checkout page in the block editor once so the Job site block is inside the shipping address. WooCommerce adds the block when the page is opened in the editor, not to a saved page by itself.
 4. Permalinks need no change.
 
 == Frequently Asked Questions ==

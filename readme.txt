@@ -1,4 +1,5 @@
 === Performant Customer Portal for WooCommerce ===
+Contributors: performantweb
 Tags: customer portal, job site, b2b, my account, woocommerce
 Requires at least: 6.8
 Tested up to: 7.2

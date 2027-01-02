@@ -50,7 +50,7 @@ class ApiTest extends PortalPageTestCase {
 
 		$utils = 'Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils';
 		if ( class_exists( $utils ) && property_exists( $utils, 'is_checkout_page' ) ) {
-			( new \ReflectionProperty( $utils, 'is_checkout_page' ) )->setValue( null, null );
+			perfportal_accessible( new \ReflectionProperty( $utils, 'is_checkout_page' ) )->setValue( null, null );
 		}
 		BlockIntegration::forget();
 		if ( function_exists( 'WC' ) && WC()->cart ) {

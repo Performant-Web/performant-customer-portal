@@ -162,8 +162,7 @@ class EndpointTest extends WP_UnitTestCase {
 	}
 
 	private function set_view( array $route ) {
-		$prop = new \ReflectionProperty( Endpoint::class, 'route' );
-		$prop->setAccessible( true );
+		$prop = perfportal_accessible( new \ReflectionProperty( Endpoint::class, 'route' ) );
 		$prop->setValue( null, $route );
 	}
 

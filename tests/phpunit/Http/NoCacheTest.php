@@ -87,7 +87,7 @@ class NoCacheTest extends WP_UnitTestCase {
 	private function forget_checkout_answer() {
 		$class = 'Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils';
 		if ( class_exists( $class ) && property_exists( $class, 'is_checkout_page' ) ) {
-			( new \ReflectionProperty( $class, 'is_checkout_page' ) )->setValue( null, null );
+			perfportal_accessible( new \ReflectionProperty( $class, 'is_checkout_page' ) )->setValue( null, null );
 		}
 	}
 

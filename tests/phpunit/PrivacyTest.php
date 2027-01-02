@@ -249,7 +249,7 @@ class PrivacyTest extends WP_UnitTestCase {
 			$GLOBALS['wp_filter']['admin_init'] = $saved; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
 		// get_suggested_policy_text() lists only changes against a saved policy page, so read the registry itself.
-		$registry = ( new \ReflectionProperty( \WP_Privacy_Policy_Content::class, 'policy_content' ) )->getValue();
+		$registry = perfportal_accessible( new \ReflectionProperty( \WP_Privacy_Policy_Content::class, 'policy_content' ) )->getValue();
 		$ours     = array_values(
 			array_filter(
 				(array) $registry,
